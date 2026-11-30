@@ -753,7 +753,7 @@ async function adminDepoimentos(req, env) {
 // ═══════════════════════════════════════════════════════════════════════════
 //  E-MAILS (Brevo) — sequência automática, campanhas do Admin, descadastro e Hotmart
 //  Secrets: BREVO_API_KEY (Brevo → SMTP & API → Chaves de API)
-//           HOTMART_HOTTOK (Hotmart → Ferramentas → Webhook → hottok)   [opcional]
+//           HOTMART_HOTTOK (hottok do Hotmart, ou uma senha sua usada também na URL: /hotmart?k=<senha>)   [opcional]
 //  Opcionais (Text): EMAIL_REMETENTE (padrão contato@preppersbr.com), EMAIL_NOME (padrão Julio Manna), EMAIL_LIMITE_DIA (padrão 280)
 //
 //  Modelos: emails/auto/<modelo>.html no site, com {{ params.NOME }} e {{ params.DESCADASTRO }}.
@@ -1016,13 +1016,14 @@ async function descadastrar(req, env, url) {
 }
 
 // ── Hotmart: compra aprovada → para a oferta do Guia e agenda o pedido de depoimento ──
+// HOTMART_HOTTOK pode ser o hottok da conta (vem no cabeçalho X-HOTMART-HOTTOK) ou uma senha sua
+// colocada no fim da URL do webhook: https://<worker>/hotmart?k=<a mesma senha>
+function igualSeguro(a, b) { let d = a.length ^ b.length; for (let i = 0; i < b.length; i++) d |= b.charCodeAt(i) ^ (a.charCodeAt(i) || 0); return d === 0; }
 async function hotmartWebhook(req, env) {
-  const tk = env.HOTMART_HOTTOK || '';
+  const tk = String(env.HOTMART_HOTTOK || '').trim();
   if (tk.length < 8) throw falha(404, 'não encontrado');
-  const veio = req.headers.get('X-HOTMART-HOTTOK') || req.headers.get('x-hotmart-hottok') || '';
-  let dif = veio.length ^ tk.length;
-  for (let i = 0; i < tk.length; i++) dif |= tk.charCodeAt(i) ^ (veio.charCodeAt(i) || 0);
-  if (dif) throw falha(401, 'hottok inválido');
+  const veio = (req.headers.get('X-HOTMART-HOTTOK') || '').trim(), naUrl = (new URL(req.url).searchParams.get('k') || '').trim();
+  if (!(veio && igualSeguro(veio, tk)) && !(naUrl && igualSeguro(naUrl, tk))) throw falha(401, 'hottok inválido');
   const b = await corpoJson(req), dados = b.data || {}, ev = String(b.event || '');
   const email = String((dados.buyer && dados.buyer.email) || '').trim().toLowerCase();
   if (!emailOk(email)) return { ignorado: 'sem e-mail' };
