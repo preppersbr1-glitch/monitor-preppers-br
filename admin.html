@@ -219,7 +219,7 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
         <div>
           <div class="al-sub">ENVIAR CAMPANHA</div>
           <div class="al-linha">
-            <select class="input" id="em-modelo" onchange="emModelo()"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option><option value="planos">⭐ Convite: Operador e Comando (só Sentinela)</option></select>
+            <select class="input" id="em-modelo" onchange="emModelo()"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option><option value="planos">⭐ Convite: Operador e Comando (só Sentinela)</option><option value="daily-convite">📰 Convite: Daily Preppers (quem ainda não assina)</option></select>
             <select class="input" id="em-publico"><option value="">Para: todos os membros</option><option value="sentinela">Para: só Sentinela</option><option value="operador">Para: só Operador</option><option value="comando">Para: só Comando</option></select>
           </div>
           <button class="btn btn-ghost" type="button" onclick="emTeste()">📨 ENVIAR TESTE PARA MIM</button>
@@ -235,6 +235,14 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
             <li>⏰ <b>Lembrete</b> — 5 dias depois, se ela não comprou</li>
             <li>⭐ <b>Pedido de depoimento</b> — 7 dias depois da compra no Hotmart</li>
           </ul>
+          <div class="al-sub" style="margin-top:12px">📰 DAILY PREPPERS (TODO DIA ÀS 7H)</div>
+          <div id="dy-resumo" class="em-lista" style="margin:0">▋ CARREGANDO...</div>
+          <div style="margin-top:6px">
+            <button class="btn btn-ghost al-mini" type="button" onclick="dyPrevia()">👀 PRÉVIA DE HOJE</button>
+            <button class="btn btn-ghost al-mini" type="button" onclick="dyTeste()">📨 TESTE PARA MIM</button>
+            <button class="btn btn-ghost al-mini" type="button" id="dy-liga" onclick="dyLigar()">⏸ PAUSAR</button>
+          </div>
+          <div id="dy-previa" class="al-lista" style="margin-top:8px"></div>
           <div class="al-sub" style="margin-top:12px">WEBHOOK DO HOTMART</div>
           <div class="dp-link"><code id="em-hook">—</code> <button class="btn btn-ghost al-mini" type="button" onclick="emCopiarHook()">📋 COPIAR</button> <span class="saved" id="em-hook-msg"></span></div>
         </div>
@@ -699,7 +707,7 @@ function alertaUsarInmet(i){
 
 // ── E-mails (Worker + Brevo) ──
 var emIniciado = false, emDados = null;
-function emIniciar(){ if (emIniciado) return; emIniciado = true; emCarregar(); }
+function emIniciar(){ if (emIniciado) return; emIniciado = true; emCarregar(); dyCarregar(); }
 function emCarregar(){
   var el = document.getElementById('em-resumo');
   alertaApi('/admin/email', { acao: 'estado' }).then(function(r){
@@ -718,6 +726,34 @@ function emCarregar(){
   }).catch(function(e){
     el.innerHTML = '<span style="color:var(--amber)">⚠️ ' + esc(e.message) + (/não encontrado/.test(e.message) ? '. Cole o <b>pagamentos/worker.js</b> atualizado no Worker da Cloudflare.' : '') + '</span>';
   });
+}
+// ── Daily Preppers ──
+var dyAtivo = true;
+function dyCarregar(){
+  var el = document.getElementById('dy-resumo');
+  alertaApi('/admin/email', { acao: 'daily-estado' }).then(function(r){
+    dyAtivo = r.ativo; document.getElementById('dy-liga').textContent = r.ativo ? '⏸ PAUSAR' : '▶ LIGAR';
+    var u = r.ultimo, l = (r.ativo ? '<span style="color:var(--green)">● Ligado</span>' : '<span style="color:var(--amber)">⏸ Pausado</span>') + ' · <b>' + r.inscritos + '</b> inscrito' + (r.inscritos === 1 ? '' : 's');
+    if (u) l += '<br>Último: ' + new Date(u.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (u.erro ? ' · <span style="color:var(--red)">erro: ' + esc(u.erro) + '</span>' : ' · ' + (u.enviados || 0) + ' enviados');
+    el.innerHTML = l;
+  }).catch(function(e){ el.innerHTML = '<span style="color:var(--amber)">⚠️ ' + esc(e.message) + (/inválido|não encontrado/.test(e.message) ? '. Cole o pagamentos/worker.js atualizado na Cloudflare.' : '') + '</span>'; });
+}
+function dyPrevia(){
+  var el = document.getElementById('dy-previa'); el.innerHTML = '▋ Buscando as notícias de agora...';
+  alertaApi('/admin/email', { acao: 'daily-previa' }).then(function(r){
+    el.innerHTML = '<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Assunto: <b style="color:var(--text)">' + esc(r.assunto) + '</b></div>' + (r.noticias.length ? r.noticias.map(function(n, i){
+      return '<div class="al-i" style="border-left-color:var(--green2)"><small>' + (i + 1) + ' · ' + esc(n.fonte) + '</small><br><a href="' + esc(n.link) + '" target="_blank" rel="noopener" style="color:#e8fff4">' + esc(n.titulo) + '</a></div>';
+    }).join('') : '<span style="color:var(--amber)">Nenhuma notícia relevante encontrada agora.</span>');
+  }).catch(function(e){ el.innerHTML = '<span style="color:var(--red)">Erro: ' + esc(e.message) + '</span>'; });
+}
+function dyTeste(){
+  emMsg('Montando e enviando o Daily de hoje para você...');
+  alertaApi('/admin/email', { acao: 'daily-teste' }).then(function(r){ emMsg('✅ Daily Preppers de teste enviado para <b>' + esc(r.para) + '</b>.', 'var(--green)'); })
+    .catch(function(e){ emMsg('Erro: ' + esc(e.message), 'var(--red)'); });
+}
+function dyLigar(){
+  if (dyAtivo && !confirm('Pausar o Daily Preppers? Ninguém recebe até você ligar de novo.')) return;
+  alertaApi('/admin/email', { acao: 'daily-ativar', ativo: !dyAtivo }).then(dyCarregar).catch(function(e){ alert('Erro: ' + e.message); });
 }
 function emMsg(t, c){ var m = document.getElementById('em-msg'); m.style.color = c || 'var(--muted)'; m.innerHTML = t; }
 function emTeste(){
@@ -752,6 +788,7 @@ function emCampanha(){
   var mod = document.getElementById('em-modelo'), pub = document.getElementById('em-publico');
   var nome = mod.options[mod.selectedIndex].text, para = pub.options[pub.selectedIndex].text.replace('Para: ', '');
   if (mod.value === 'planos') para = 'os membros Sentinela';
+  if (mod.value === 'daily-convite') para = 'os membros que ainda não assinam o Daily (' + para + ')';
   var qtd = !emDados ? null : mod.value === 'guia' ? emDados.publicoGuia[pub.value || 'todos'] : mod.value === 'planos' ? emDados.publicoPlanos : null;
   if (!confirm('Enviar "' + nome + '" para ' + para + (qtd != null ? ' (' + qtd + ' pessoas que ainda não receberam)' : '') + '?\n\nDica: mande antes um teste para você.')) return;
   var b = document.getElementById('em-enviar'); b.disabled = true; emMsg('Enviando...');

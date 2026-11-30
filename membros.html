@@ -218,6 +218,7 @@ footer p{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--mute
 
 <div class="sub-box" id="sub-box" style="display:none"></div>
 <div id="alertas"></div>
+<div id="daily-box"></div>
 
 <!-- PLANS -->
 <div class="plans-grid" id="planos" style="scroll-margin-top:170px">
@@ -289,6 +290,7 @@ footer p{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--mute
 
 <!-- FIREBASE SDK -->
 <script src="alertas.js"></script>
+<script src="daily.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
@@ -386,9 +388,11 @@ function renderUI(loggedIn){
     document.getElementById('auth-actions').innerHTML=mentLink+adminLink+'<button class="btn btn-logout" onclick="doLogout()">SAIR DA CONTA</button>';
     updateButtons(level);renderSub();
     if(window.PBRAlertas)PBRAlertas.mostrar(currentUser,adminLink?'admin':level);
+    if(window.PBRDaily)PBRDaily.mostrar(currentUser);
   } else {
     renderSub();
     if(window.PBRAlertas)PBRAlertas.mostrar(null);
+    if(window.PBRDaily)PBRDaily.mostrar(null);
     document.getElementById('p-avatar').textContent='?';
     document.getElementById('p-name').textContent='VISITANTE';
     document.getElementById('p-email').textContent='Faça login para acessar';

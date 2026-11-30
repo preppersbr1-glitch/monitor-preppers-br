@@ -61,13 +61,15 @@ const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atra
 
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
 // muda a cada atualização: aparece em GET / e no Admin, para conferir se a Cloudflare está com o código novo
-const VERSAO_WORKER = '2026-11-30.4';
+const VERSAO_WORKER = '2026-12-01.1';
 
 export default {
   async scheduled(evento, env, ctx) {
     // um minuto por hora fica para os e-mails (o limite de chamadas por execução é dividido assim)
-    const min = new Date(evento && evento.scheduledTime || Date.now()).getUTCMinutes();
-    if (min === 7) ctx.waitUntil(rodarEmails(env).catch(e => console.error('emails', e.message)));
+    const quando = new Date(evento && evento.scheduledTime || Date.now()), min = quando.getUTCMinutes(), hora = quando.getUTCHours();
+    // Daily Preppers às 7h02 de Brasília (10h02 UTC); 7h32 tenta de novo se não saiu
+    if (hora === 10 && (min === 2 || min === 32)) ctx.waitUntil(rodarDaily(env).catch(e => console.error('daily', e.message)));
+    else if (min === 7) ctx.waitUntil(rodarEmails(env).catch(e => console.error('emails', e.message)));
     else ctx.waitUntil(rodarAlertas(env).catch(e => console.error('alertas', e.message)));
   },
   async fetch(req, env, ctx) {
@@ -89,6 +91,9 @@ export default {
       if (url.pathname === '/descadastrar' && (req.method === 'GET' || req.method === 'POST')) return await descadastrar(req, env, url);
       if (req.method === 'POST' && url.pathname === '/hotmart') return json(await hotmartWebhook(req, env), 200, {});
       if (req.method === 'POST' && url.pathname === '/admin/email') return json(await adminEmail(req, env), 200, cors);
+      if (req.method === 'POST' && url.pathname === '/daily/inscrever') return json(await dailyInscrever(req, env), 200, cors);
+      if (req.method === 'POST' && (url.pathname === '/daily/estado' || url.pathname === '/daily/cancelar')) return json(await dailyConta(req, env, url.pathname.slice(7)), 200, cors);
+      if ((url.pathname === '/daily/entrar' || url.pathname === '/daily/sair') && (req.method === 'GET' || req.method === 'POST')) return await dailyLink(req, env, url, url.pathname.slice(7));
       return json({ erro: 'não encontrado' }, 404, cors);
     } catch (e) {
       const st = e.status || 500;
@@ -784,6 +789,9 @@ const MODELOS_EMAIL = {
   'guia-lembrete': { assunto: n => 'Se a água acabasse hoje, quantos dias vocês aguentariam?', oferta: true },
   'depoimento':    { assunto: n => n + ', o que você achou do guia?' },
   'planos':        { assunto: n => n + ', por R$ 9,90 você desbloqueia o Monitor Global e 5 cursos', soSentinela: true },
+  'daily':         { assunto: n => 'Daily Preppers', lista: 'daily' },
+  'daily-convite': { assunto: n => n + ', quer receber as 5 notícias que importam todo dia às 7h?', inscrever: true, naoInscritosDaily: true },
+  'daily-confirmar': { assunto: n => 'Confirme sua inscrição no Daily Preppers', inscrever: true, lista: 'daily' },
 };
 const emailOk = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || ''));
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -834,13 +842,15 @@ function chaveBrevo(env) {
   if (/^xsmtpsib-/.test(k)) throw falha(400, 'A BREVO_API_KEY na Cloudflare é a chave SMTP (xsmtpsib-...). Gere uma "Chave de API" no Brevo (começa com xkeysib-) e troque na Cloudflare.');
   return k;
 }
-async function brevoEnviar(env, modelo, alvos, tag) {
+async function brevoEnviar(env, modelo, alvos, tag, op) {
+  op = op || {};
   const chave = chaveBrevo(env);
-  const html = await modeloHtml(env, modelo), M = MODELOS_EMAIL[modelo];
-  const versoes = await Promise.all(alvos.map(async a => ({
-    to: [{ email: a.e, name: a.n || undefined }], subject: M.assunto(primeiroNome(a.n)),
-    params: { NOME: primeiroNome(a.n), DESCADASTRO: await linkDescadastro(env, a.e) },
-  })));
+  const html = op.html || await modeloHtml(env, modelo), M = MODELOS_EMAIL[modelo];
+  const versoes = await Promise.all(alvos.map(async a => {
+    const params = { NOME: primeiroNome(a.n), DESCADASTRO: M.lista === 'daily' ? await linkDaily(env, a.e, 'sair') : await linkDescadastro(env, a.e) };
+    if (M.inscrever) params.INSCREVER = await linkDaily(env, a.e, 'entrar', a.n);
+    return { to: [{ email: a.e, name: a.n || undefined }], subject: op.assunto || M.assunto(primeiroNome(a.n)), params };
+  }));
   const r = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST', headers: { 'api-key': chave, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ sender: remetente(env), subject: M.assunto('Olá'), htmlContent: html, messageVersions: versoes, tags: [tag || modelo],
@@ -882,8 +892,8 @@ async function enviarLote(env, modelo, alvos, max, tag) {
 
 // quem pode receber: e-mail válido, não se descadastrou, (oferta) não comprou, ainda não recebeu este modelo
 async function dadosEmail(env) {
-  const [membros, enviados, bloqueados, compradores] = await Promise.all(['members', 'emails/enviados', 'emails/bloqueados', 'compradores'].map(p => db(env, 'GET', p)));
-  return { membros: membros || {}, enviados: enviados || {}, bloqueados: bloqueados || {}, compradores: compradores || {} };
+  const [membros, enviados, bloqueados, compradores, daily] = await Promise.all(['members', 'emails/enviados', 'emails/bloqueados', 'compradores', 'daily/inscritos?shallow=true'].map(p => db(env, 'GET', p)));
+  return { membros: membros || {}, enviados: enviados || {}, bloqueados: bloqueados || {}, compradores: compradores || {}, daily: daily || {} };
 }
 async function alvosDeMembros(env, d, modelo, filtro) {
   const out = [], vistos = {};
@@ -895,6 +905,7 @@ async function alvosDeMembros(env, d, modelo, filtro) {
     if (d.bloqueados[h] || (d.enviados[h] || {})[modelo]) continue;
     if (MODELOS_EMAIL[modelo].oferta && d.compradores[h] && !d.compradores[h].reembolso) continue;
     if (MODELOS_EMAIL[modelo].soSentinela && nivelMembro(m) !== 'sentinela') continue;   // convite para assinar: só quem não paga
+    if (MODELOS_EMAIL[modelo].naoInscritosDaily && d.daily[h]) continue;   // convite do Daily: só quem ainda não assina
     if (filtro && !filtro(m, h, uid)) continue;
     out.push({ e, n: m.name || '', h });
   }
@@ -990,8 +1001,23 @@ async function adminEmailAcao(req, env, u) {
     }
     return r;
   }
+  if (b.acao === 'daily-estado') {
+    const [conf, est, ins] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/estado'), db(env, 'GET', 'daily/inscritos?shallow=true')]);
+    return { ativo: !(conf && conf.ativo === false), inscritos: Object.keys(ins || {}).length, ultimo: est || null };
+  }
+  if (b.acao === 'daily-previa') {
+    const n = await noticiasDoDia(env);
+    return { assunto: assuntoDaily(n), noticias: n.map(x => ({ titulo: x.titulo, fonte: x.fonte, link: x.link, resumo: x.resumo, ts: x.ts })) };
+  }
+  if (b.acao === 'daily-teste') {
+    const n = await noticiasDoDia(env);
+    if (!n.length) throw falha(503, 'Não encontrei notícias agora: as fontes podem estar fora do ar.');
+    await brevoEnviar(env, 'daily', [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste', { html: htmlDaily(await modeloHtml(env, 'daily'), n), assunto: assuntoDaily(n) });
+    return { ok: true, para: u.email };
+  }
+  if (b.acao === 'daily-ativar') { await db(env, 'PUT', 'daily/config', { ativo: b.ativo !== false }); return { ok: true, ativo: b.ativo !== false }; }
   const modelo = String(b.modelo || '');
-  if (!MODELOS_EMAIL[modelo]) throw falha(400, 'Modelo de e-mail inválido.');
+  if (!MODELOS_EMAIL[modelo] || MODELOS_EMAIL[modelo].lista === 'daily') throw falha(400, 'Modelo de e-mail inválido.');
   if (b.acao === 'teste') {
     await brevoEnviar(env, modelo, [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste');
     return { ok: true, para: u.email };
@@ -1029,7 +1055,8 @@ async function descadastrar(req, env, url) {
   let dif = certo.length !== t.length || !certo ? 1 : 0;
   for (let i = 0; i < certo.length; i++) dif |= certo.charCodeAt(i) ^ t.charCodeAt(i);
   if (dif) return paginaSimples('LINK INVÁLIDO', 'Este link de descadastro não é válido. Se quiser sair da lista, responda qualquer e-mail nosso pedindo para sair.');
-  await db(env, 'PUT', 'emails/bloqueados/' + await hashEmail(email), Date.now());
+  const hd = await hashEmail(email);
+  await db(env, 'PATCH', '', { ['emails/bloqueados/' + hd]: Date.now(), ['daily/inscritos/' + hd]: null });
   if (req.method === 'POST') return new Response('ok', { status: 200 });
   return paginaSimples('DESCADASTRO FEITO', 'Pronto: <b>' + email.replace(/[<>&]/g, '') + '</b> não vai mais receber nossos e-mails de novidades. Sua conta no site continua normal.');
 }
@@ -1056,4 +1083,214 @@ async function hotmartWebhook(req, env) {
     return { ok: true };
   }
   return { ignorado: ev || 'evento desconhecido' };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  DAILY PREPPERS — as 5 notícias do dia que importam para quem se prepara
+//  Todo dia às 7h02 (Brasília) para quem se inscreveu (7h32 tenta de novo se não saiu). Fontes: G1, BBC Brasil, Agência Brasil,
+//  CNN Brasil e Google Notícias (busca por desastres, clima, energia, água, saúde, segurança e crise).
+//  Banco: daily/inscritos/<hash> {email,nome,ts}, daily/config {ativo}, daily/enviado/<AAAA-MM-DD>
+// ═══════════════════════════════════════════════════════════════════════════
+const FONTES_DAILY = [
+  { nome: 'Google Notícias', url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('(enchente OR alagamento OR temporal OR deslizamento OR "defesa civil" OR terremoto OR apagão OR "falta de água" OR racionamento OR seca OR queimada OR "onda de calor" OR ciclone OR epidemia OR surto OR desabastecimento OR ciberataque) when:1d') + '&hl=pt-BR&gl=BR&ceid=BR:pt-419', busca: true },
+  { nome: 'g1', url: 'https://g1.globo.com/rss/g1/' },
+  { nome: 'BBC Brasil', url: 'https://feeds.bbci.co.uk/portuguese/rss.xml' },
+  { nome: 'Agência Brasil', url: 'https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml' },
+  { nome: 'CNN Brasil', url: 'https://www.cnnbrasil.com.br/feed/' },
+];
+// peso de cada assunto para quem se prepara (título vale o dobro do resumo)
+const TEMAS_DAILY = [
+  [8, /enchente|alagament|inunda|transbord|deslizament|soterr|desabrig|desalojad/],
+  [8, /terremot|sismo|tremor de terra|tsunami|erup[cç][aã]o|vulc[aã]o/],
+  [7, /defesa civil|alerta (vermelho|laranja|m[aá]ximo)|estado de (emerg[eê]ncia|calamidade)|evacua/],
+  [7, /temporal|tempestade|vendaval|granizo|ciclone|furac[aã]o|tornado|chuva (forte|intensa|extrema)|onda de calor|calor extremo|frio extremo|geada|nevasca/],
+  [7, /apag[aã]o|falta de (energia|luz)|sem energia|blecaute|queda de energia|crise energ/],
+  [7, /falta d.[aá]gua|racionament|seca|estiagem|crise h[ií]drica|abastecimento de [aá]gua/],
+  [6, /inc[eê]ndio|queimad|fuma[cç]a/],
+  [6, /epidemia|pandemia|surto|dengue|chikungunya|febre amarela|gripe avi|vacina[cç][aã]o em massa|emerg[eê]ncia sanit/],
+  [6, /desabastec|escassez|falta de (combust[ií]vel|alimento|rem[eé]dio|medicamento)|greve dos caminhoneiros|bloqueio de estrada/],
+  [5, /guerra|m[ií]ssil|m[ií]sseis|ataque a[eé]reo|bombardeio|invas[aã]o|conflito armado|nuclear|otan|tropas/],
+  [5, /ciberataque|ataque hacker|ransomware|vazamento de dados|pane (de|no) sistema|fora do ar/],
+  [4, /tempestade solar|erup[cç][aã]o solar|geomagn/],
+  [4, /infla[cç][aã]o|alta (do|dos) pre[cç]o|pre[cç]o (do|da|dos) (alimento|combust[ií]vel|gasolina|diesel|g[aá]s|energia|luz)|d[oó]lar dispara|crise econ[oô]mica|recess[aã]o/],
+  [3, /seguran[cç]a p[uú]blica|onda de (roubos|viol[eê]ncia)|toque de recolher|crime organizado/],
+  [2, /clima|chuva|calor|frio|meteorolog|inmet|previs[aã]o do tempo/],
+];
+// assuntos agrupados para dar variedade (no máximo 2 notícias por grupo)
+const GRUPO_TEMA = ['clima', 'terremoto', 'clima', 'clima', 'energia', 'agua', 'fogo', 'saude', 'abastecimento', 'guerra', 'ciber', 'sol', 'economia', 'seguranca', 'clima'];
+const IGNORAR_DAILY = new RegExp([
+  'futebol|campeonato|brasileir[aã]o|libertadores|copa do (brasil|mundo)|sele[cç][aã]o brasileira|\\bgol\\b|partida|t[eé]cnico do|escala[cç][aã]o',
+  'gr[eê]mio|corinthians|flamengo|palmeiras|s[aã]o paulo fc|vasco|santos fc|internacional|cruzeiro|atl[eé]tico-mg|botafogo|fluminense|bahia|fortaleza ec',
+  'novela|bbb|reality|celebridade|famos[oa]|\\bshow\\b|\\bfilme\\b|\\bs[eé]rie\\b|hor[oó]scopo|loteria|mega-sena|receita de|assista|ao vivo|telejornal',
+  'hist[oó]ria d[aoe]|guerra dos farrapos|segunda guerra|primeira guerra|h[aá] \\d+ anos|anivers[aá]rio de|tombamento|museu|em \\d{4}\\b(?!.*(2025|2026|2027))',
+].join('|'));
+function decodificaXml(t) {
+  return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function lerRss(xml, fonte) {
+  const itens = [];
+  for (const bloco of String(xml).match(/<item[\s>][\s\S]*?<\/item>/g) || []) {
+    const tag = n => { const m = bloco.match(new RegExp('<' + n + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + n + '>')); return m ? m[1] : ''; };
+    let titulo = decodificaXml(tag('title')), origem = fonte.nome;
+    const link = decodificaXml(tag('link')), ts = Date.parse(decodificaXml(tag('pubDate'))) || 0;
+    if (fonte.busca) {   // Google Notícias: "Título - Nome do site"
+      const m = titulo.match(/^(.*\S)\s+-\s+([^-]{2,60})$/); if (m) { titulo = m[1]; origem = m[2]; }
+    }
+    let resumo = decodificaXml(tag('atom:subtitle') || tag('description'));
+    if (fonte.busca || resumo.toLowerCase().startsWith(titulo.toLowerCase().slice(0, 40))) resumo = '';   // Google repete o título no resumo
+    if (resumo.length > 220) resumo = resumo.slice(0, 217).replace(/\s+\S*$/, '') + '…';
+    if (titulo && /^https?:\/\//.test(link)) itens.push({ titulo, link, resumo: resumo === titulo ? '' : resumo, ts, fonte: origem });
+  }
+  return itens;
+}
+const semAcento = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const GRANDES_DAILY = /^(g1|bbc|ag[eê]ncia brasil|cnn|folha|estad[aã]o|o globo|uol|veja|exame|valor|metr[oó]poles|poder360|r7|band|sbt|record|terra|ig|correio braziliense|gazeta do povo|zero hora|gzh|estado de minas|jornal nacional|globonews|jovem pan|reuters|ap|afp|dw|rfi|el pa[ií]s|euronews)/i;
+function pontuarNoticia(n, agora) {
+  const t = n.titulo.toLowerCase(), r = n.resumo.toLowerCase();
+  if (IGNORAR_DAILY.test(t)) return { p: 0 };
+  let p = 0, tema = -1, melhor = 0;
+  TEMAS_DAILY.forEach(([peso, re], i) => {
+    const v = re.test(t) ? peso * 2 : re.test(r) ? peso : 0;
+    p += v; if (v > melhor) { melhor = v; tema = i; }
+  });
+  if (!p) return { p: 0 };
+  const horas = n.ts ? (agora - n.ts) / 3600e3 : 12;
+  if (horas > 30) return { p: 0 };
+  const alcance = GRANDES_DAILY.test(n.fonte) ? 1.3 : 0.75;   // portal nacional pesa mais que site local
+  return { p: p * alcance * (horas < 6 ? 1.25 : horas < 14 ? 1 : 0.8), tema: GRUPO_TEMA[tema] || 'outro' };
+}
+// escolhe as 5: mais relevantes, sem notícia repetida (mesmo assunto em sites diferentes) e no máximo 2 por site
+function escolherNoticias(itens, agora, qtd) {
+  const pal = s => new Set(semAcento(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length > 3));
+  const parecida = (a, b) => { const A = pal(a), B = pal(b); let c = 0; A.forEach(w => { if (B.has(w)) c++; }); return c / Math.max(1, Math.min(A.size, B.size)) >= 0.5; };
+  const lista = itens.map(n => ({ ...n, ...pontuarNoticia(n, agora) })).filter(n => n.p > 0).sort((a, b) => b.p - a.p || b.ts - a.ts);
+  const out = [], porFonte = {}, porTema = {};
+  // 1ª passada: variedade (até 2 por assunto) só entre notícias relevantes; 2ª: completa com as relevantes;
+  // 3ª: só se ainda faltar, aceita as mais fracas. Até 3 por site (o g1 reúne muitos jornais regionais).
+  const minimo = Math.max(15, (lista[0] ? lista[0].p : 0) * 0.3);
+  for (const [limiteTema, corte] of [[2, minimo], [99, minimo], [99, 0]]) {
+    for (const n of lista) {
+      if (out.length >= (qtd || 5)) break;
+      const f = n.fonte.toLowerCase();
+      if (n.p < corte || out.includes(n) || (porFonte[f] || 0) >= 3 || (porTema[n.tema] || 0) >= limiteTema || out.some(o => parecida(o.titulo, n.titulo))) continue;
+      porFonte[f] = (porFonte[f] || 0) + 1; porTema[n.tema] = (porTema[n.tema] || 0) + 1; out.push(n);
+    }
+  }
+  return out.sort((a, b) => b.p - a.p);
+}
+
+// ── inscrições ─────────────────────────────────────────────────────────────
+async function linkDaily(env, email, acao, nome) {
+  const assin = b64u.enc((await hmac(await chaveDescadastro(env), txt('daily|' + acao + '|' + email))).slice(0, 16));
+  return 'https://preppers-pagamentos.preppersbr1.workers.dev/daily/' + acao + '?e=' + b64u.encStr(email) + '&t=' + assin + (nome ? '&n=' + encodeURIComponent(String(nome).slice(0, 40)) : '');
+}
+async function confereLinkDaily(env, url, acao) {
+  let email = '';
+  try { email = new TextDecoder().decode(b64u.dec(url.searchParams.get('e') || '')).trim().toLowerCase(); } catch (e) {}
+  if (!emailOk(email)) return '';
+  const certo = b64u.enc((await hmac(await chaveDescadastro(env), txt('daily|' + acao + '|' + email))).slice(0, 16));
+  return igualSeguro(url.searchParams.get('t') || '', certo) ? email : '';
+}
+async function inscreverDaily(env, email, nome, origem) {
+  const h = await hashEmail(email), atual = await db(env, 'GET', 'daily/inscritos/' + h);
+  if (!atual) await db(env, 'PUT', 'daily/inscritos/' + h, { email, nome: limpaTxt(nome, 60), ts: Date.now(), origem });
+  return !atual;
+}
+async function dailyInscrever(req, env) {
+  // logado: inscreve direto com o e-mail da conta
+  if (/^Bearer .+/.test(req.headers.get('Authorization') || '')) {
+    const u = await usuario(req, env);
+    if (!emailOk(u.email)) throw falha(400, 'Sua conta não tem e-mail.');
+    const m = (await db(env, 'GET', 'members/' + u.uid)) || {};
+    await inscreverDaily(env, u.email.toLowerCase(), m.name || '', 'membro');
+    return { ok: true, inscrito: true };
+  }
+  // sem login: manda um e-mail de confirmação (ninguém inscreve o e-mail de outra pessoa)
+  const b = await corpoJson(req);
+  if (b.site || !(Number(b.tempo) >= 2500)) return { ok: true, confirmar: true };   // robô
+  const email = limpaTxt(b.email, 120).toLowerCase(), nome = limpaTxt(b.nome, 40);
+  if (!emailOk(email)) throw falha(400, 'Digite um e-mail válido.');
+  if (await db(env, 'GET', 'daily/inscritos/' + await hashEmail(email))) return { ok: true, jaInscrito: true };
+  const ipH = await hex('daily|' + (req.headers.get('CF-Connecting-IP') || 'sem-ip'));
+  const envios = ((await db(env, 'GET', 'daily/ip/' + ipH)) || []).filter(t => Date.now() - t < 864e5);
+  if (envios.length >= 5) throw falha(429, 'Muitas inscrições hoje a partir desta conexão. Tente amanhã.');
+  envios.push(Date.now()); await db(env, 'PUT', 'daily/ip/' + ipH, envios);
+  await brevoEnviar(env, 'daily-confirmar', [{ e: email, n: nome, h: 'confirmacao' }], 'daily-confirmar');
+  await contarDia(env, 1);
+  return { ok: true, confirmar: true };
+}
+async function dailyLink(req, env, url, acao) {
+  const email = await confereLinkDaily(env, url, acao);
+  if (!email) return paginaSimples('LINK INVÁLIDO', 'Este link não é válido ou foi copiado pela metade. Tente de novo pelo site preppersbr.com.');
+  if (acao === 'entrar') {
+    await inscreverDaily(env, email, url.searchParams.get('n') || '', 'link');
+    return paginaSimples('INSCRIÇÃO CONFIRMADA', '📰 Pronto! Você vai receber o <b>Daily Preppers</b> todo dia às 7h com as 5 notícias que importam para quem se prepara.');
+  }
+  await db(env, 'DELETE', 'daily/inscritos/' + await hashEmail(email));
+  if (req.method === 'POST') return new Response('ok');
+  return paginaSimples('DAILY PREPPERS CANCELADO', 'Você não vai mais receber o Daily Preppers. Pode voltar quando quiser pela página Membros do site.');
+}
+async function dailyConta(req, env, acao) {
+  const u = await usuario(req, env), email = String(u.email || '').toLowerCase();
+  if (!emailOk(email)) throw falha(400, 'Sua conta não tem e-mail.');
+  const h = await hashEmail(email);
+  if (acao === 'cancelar') await db(env, 'DELETE', 'daily/inscritos/' + h);
+  const [ins, conf] = await Promise.all([db(env, 'GET', 'daily/inscritos/' + h), db(env, 'GET', 'daily/config')]);
+  return { inscrito: !!ins, ativo: !(conf && conf.ativo === false), email };
+}
+
+// ── montar e enviar ────────────────────────────────────────────────────────
+async function noticiasDoDia(env) {
+  const res = await Promise.all(FONTES_DAILY.map(f => fetch(f.url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PreppersBR-Daily/1.0)' }, cf: { cacheTtl: 600 } })
+    .then(r => r.ok ? r.text() : '').then(x => lerRss(x, f)).catch(() => [])));
+  return escolherNoticias([].concat(...res), Date.now(), 5);
+}
+const escHtml = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function htmlDaily(modelo, noticias) {
+  const data = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', timeZone: 'UTC' }).toUpperCase();
+  const blocos = noticias.map((n, i) => {
+    const h = n.ts ? Math.max(1, Math.round((Date.now() - n.ts) / 3600e3)) : null;
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;background:#050a08;border:1px solid #1a3d2a;border-left:3px solid ' + (i === 0 ? '#ffb300' : '#00ff88') + ';border-radius:6px;">' +
+      '<tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;">' +
+      '<div style="font-family:\'Courier New\',monospace;font-size:11px;letter-spacing:1px;color:#4a7a60;margin-bottom:4px;">' + (i + 1) + ' · ' + escHtml(n.fonte.toUpperCase()) + (h ? ' · há ' + h + ' h' : '') + '</div>' +
+      '<a href="' + escHtml(n.link) + '" target="_blank" style="font-size:17px;font-weight:bold;line-height:1.35;color:#ffffff;text-decoration:none;">' + escHtml(n.titulo) + '</a>' +
+      (n.resumo ? '<div style="font-size:14.5px;line-height:1.5;color:#a9dcc4;margin-top:6px;">' + escHtml(n.resumo) + '</div>' : '') +
+      '<div style="margin-top:8px;"><a href="' + escHtml(n.link) + '" target="_blank" style="font-size:13px;color:#00ff88;text-decoration:none;">Ler a notícia ▸</a></div>' +
+      '</td></tr></table>';
+  }).join('');
+  // troca todas as ocorrências (e nunca usa "$" especial do replace: o texto das notícias vai como função)
+  return modelo.replace(/<!--[\s\S]*?-->/g, '').replace(/%%DATA%%/g, () => data).replace(/%%NOTICIAS%%/g, () => blocos)
+    .replace(/%%PREVIA%%/g, () => escHtml(noticias.map(n => n.titulo).join(' · ').slice(0, 140)));
+}
+function assuntoDaily(noticias) {
+  const t = noticias[0] ? noticias[0].titulo : 'as notícias do dia';
+  return '📰 Daily Preppers: ' + (t.length > 70 ? t.slice(0, 67).replace(/\s+\S*$/, '') + '…' : t);
+}
+async function rodarDaily(env, forcar) {
+  if (!env.BREVO_API_KEY) return { desligado: true };
+  const hoje = hojeBR();
+  const [conf, feito] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/enviado/' + hoje)]);
+  if (!forcar && ((conf && conf.ativo === false) || feito)) return { pulou: true };
+  const estado = { ts: Date.now() };
+  try {
+    const noticias = await noticiasDoDia(env);
+    if (noticias.length < 3) throw new Error('poucas notícias relevantes hoje (' + noticias.length + '): as fontes podem estar fora do ar');
+    const html = htmlDaily(await modeloHtml(env, 'daily'), noticias), assunto = assuntoDaily(noticias);
+    const ins = (await db(env, 'GET', 'daily/inscritos')) || {};
+    const alvos = Object.entries(ins).filter(([h, x]) => x && emailOk(x.email)).map(([h, x]) => ({ e: x.email, n: x.nome || '', h }));
+    const livre = Math.max(0, limiteDia(env) - await contarDia(env, 0));
+    let enviados = 0;
+    for (let i = 0; i < alvos.length && enviados < livre; i += 90) {
+      const parte = alvos.slice(i, Math.min(i + 90, i + livre - enviados));
+      await brevoEnviar(env, 'daily', parte, 'daily', { html, assunto });
+      enviados += parte.length;
+    }
+    if (enviados) await contarDia(env, enviados);
+    Object.assign(estado, { enviados, inscritos: alvos.length, assunto, noticias: noticias.map(n => ({ titulo: n.titulo, fonte: n.fonte, link: n.link })) });
+    await db(env, 'PUT', 'daily/enviado/' + hoje, estado);
+  } catch (e) { estado.erro = e.publico || e.message; console.error('daily', e.message); }
+  await db(env, 'PUT', 'daily/estado', estado);
+  return estado;
 }
