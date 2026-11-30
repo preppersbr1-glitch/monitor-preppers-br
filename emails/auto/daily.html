@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
+<title>Daily Preppers — %%DATA%%</title>
+<!-- Daily Preppers (Worker + Brevo): data, prévia e notícias são preenchidas pelo Worker todo dia;
+     nome e link de cancelar, pelo Brevo para cada inscrito. -->
+</head>
+<body style="margin:0;padding:0;background:#050a08;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#050a08;">%%PREVIA%%&#847; &#847; &#847; &#847; &#847; &#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#050a08" style="background:#050a08;">
+<tr><td align="center" style="padding:18px 10px 30px;">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
+
+    <tr><td style="padding:6px 4px 12px;font-family:'Courier New',monospace;font-size:12px;letter-spacing:2px;color:#4a7a60;">
+      <span style="color:#00ff88;font-weight:bold;">📰 DAILY PREPPERS</span> &nbsp;///&nbsp; %%DATA%%
+    </td></tr>
+
+    <tr><td bgcolor="#0a1610" style="background:#0a1610;border:1px solid #1a3d2a;border-radius:8px;padding:24px 26px 26px;font-family:Arial,Helvetica,sans-serif;color:#c8fce8;font-size:16px;line-height:1.55;">
+
+      <p style="margin:0 0 6px;font-size:17px;">Bom dia, {{ params.NOME }}!</p>
+      <p style="margin:0 0 20px;color:#a9dcc4;">As 5 notícias de hoje que importam para quem se prepara:</p>
+
+      %%NOTICIAS%%
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px;background:#050a08;border:1px solid #1a3d2a;border-radius:6px;">
+        <tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#c8fce8;">
+          📡 Terremotos, sol, Defesa Civil e INMET ao vivo no
+          <a href="https://preppersbr.com/?utm_source=email&amp;utm_medium=email&amp;utm_campaign=daily" style="color:#00ff88;font-weight:bold;">Monitor PREPPERS BR ▸</a>
+        </td></tr>
+      </table>
+
+      <p style="margin:20px 0 0;font-size:15px;color:#a9dcc4;">Continue perigoso — e fique pronto.<br><b style="color:#ffffff;">Julio</b> · PREPPERS BR</p>
+    </td></tr>
+
+    <tr><td style="padding:18px 10px 0;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#4a7a60;">
+      Você recebe o Daily Preppers porque se inscreveu no site <a href="https://preppersbr.com" style="color:#4a7a60;">preppersbr.com</a>.
+      Notícias selecionadas automaticamente de g1, BBC Brasil, Agência Brasil, CNN Brasil e Google Notícias.<br>
+      <a href="{{ params.DESCADASTRO }}" style="color:#8fc4a9;text-decoration:underline;">Cancelar o Daily Preppers</a>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>
