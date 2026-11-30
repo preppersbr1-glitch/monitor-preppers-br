@@ -943,6 +943,23 @@ async function adminEmail(req, env) {
       descadastrados: Object.keys(bloq || {}).length, compradores: Object.keys(comp || {}).length, publicoGuia: publico,
       webhookHotmart: new URL(req.url).origin + '/hotmart' };
   }
+  // diagnóstico da chave: mostra só o começo e o fim (nunca a chave inteira) e pergunta ao Brevo de quem é a conta
+  if (b.acao === 'diagnostico') {
+    const bruta = String(env.BREVO_API_KEY || ''), k = bruta.trim().replace(/^["']|["']$/g, '');
+    const r = { existe: !!k, tamanho: k.length, comeco: k.slice(0, 12), fim: k.slice(-4), espacos: bruta !== k, tipo: /^xkeysib-/.test(k) ? 'API (certo)' : /^xsmtpsib-/.test(k) ? 'SMTP (errado)' : 'desconhecido', remetente: remetente(env) };
+    if (!k) return r;
+    const resp = await fetch('https://api.brevo.com/v3/account', { headers: { 'api-key': k, Accept: 'application/json' } });
+    const j = await resp.json().catch(() => ({}));
+    r.brevo = resp.status;
+    if (resp.ok) { r.conta = { email: j.email || '', empresa: j.companyName || '', nome: [j.firstName, j.lastName].filter(Boolean).join(' ') }; }
+    else r.mensagem = String(j.message || j.code || '').slice(0, 200);
+    if (resp.ok) {
+      const s = await fetch('https://api.brevo.com/v3/senders', { headers: { 'api-key': k, Accept: 'application/json' } });
+      const sj = await s.json().catch(() => ({}));
+      r.remetentes = (sj.senders || []).map(x => ({ email: x.email, nome: x.name, ativo: x.active !== false }));
+    }
+    return r;
+  }
   const modelo = String(b.modelo || '');
   if (!MODELOS_EMAIL[modelo]) throw falha(400, 'Modelo de e-mail inválido.');
   if (b.acao === 'teste') {
