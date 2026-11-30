@@ -60,6 +60,8 @@ const MESES = { mensal: 1, anual: 12 };
 const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atraso de processamento do cartão)
 
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
+// muda a cada atualização: aparece em GET / e no Admin, para conferir se a Cloudflare está com o código novo
+const VERSAO_WORKER = '2026-11-30.4';
 
 export default {
   async scheduled(evento, env, ctx) {
@@ -120,6 +122,7 @@ function status(env) {
   const tk = env.MP_ACCESS_TOKEN || '';
   return {
     servico: 'preppers-pagamentos',
+    versao: VERSAO_WORKER,
     mercado_pago: tk ? (tk.startsWith('TEST-') ? 'configurado (chave TEST-)' : 'configurado (chave APP_USR-: produção ou vendedor de teste)') : 'FALTA MP_ACCESS_TOKEN',
     webhook_assinatura: env.MP_WEBHOOK_SECRET ? 'configurada' : 'FALTA MP_WEBHOOK_SECRET',
     firebase: sa ? 'configurado' : 'FALTA FIREBASE_SERVICE_ACCOUNT (JSON inteiro) ou FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY',
@@ -965,7 +968,7 @@ async function adminEmailAcao(req, env, u) {
     const publico = {};
     for (const p of ['', 'sentinela', 'operador', 'comando']) publico[p || 'todos'] = (await alvosDeMembros(env, d, 'guia', p ? m => nivelMembro(m) === p : null)).length;
     const publicoPlanos = (await alvosDeMembros(env, d, 'planos', null)).length;
-    return { brevo: !!env.BREVO_API_KEY, hotmart: !!env.HOTMART_HOTTOK, remetente: remetente(env), limite: limiteDia(env), hoje: dia || 0,
+    return { versao: VERSAO_WORKER, brevo: !!env.BREVO_API_KEY, hotmart: !!env.HOTMART_HOTTOK, remetente: remetente(env), limite: limiteDia(env), hoje: dia || 0,
       estado: estado || null, fila: Object.values(fila || {}).reduce((s, i) => s + (i.alvos || []).length, 0),
       descadastrados: Object.keys(bloq || {}).length, compradores: Object.keys(comp || {}).length, publicoGuia: publico, publicoPlanos,
       webhookHotmart: new URL(req.url).origin + '/hotmart' };

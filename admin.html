@@ -712,6 +712,7 @@ function emCarregar(){
     if (r.publicoPlanos != null) linhas.push('Ainda não receberam o convite para Operador/Comando: <b>' + r.publicoPlanos + '</b> Sentinelas');
     if (e.ts) linhas.push('Automático: última rodada às ' + new Date(e.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (e.erro ? ' · <span style="color:var(--red)">erro: ' + esc(e.erro) + '</span>' : ' · <span style="color:var(--green)">ok</span>'));
     else if (r.brevo) linhas.push('<span style="color:var(--muted)">Automático: a primeira rodada acontece no minuto 7 da próxima hora.</span>');
+    linhas.push('<span style="color:var(--muted)">Versão do Worker na Cloudflare: ' + esc(r.versao || 'antiga (sem número)') + '</span>');
     linhas.push(r.hotmart ? '<span style="color:var(--green)">● Hotmart conectado</span>' : '<span style="color:var(--muted)">Hotmart ainda não conectado (opcional): veja o passo a passo comigo.</span>');
     el.innerHTML = linhas.join('<br>');
   }).catch(function(e){
