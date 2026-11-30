@@ -165,8 +165,14 @@ async function usuario(req, env) {
 }
 
 // ── Firebase como administrador (conta de serviço) ─────────────────────────
-let tokenAdm = { exp: 0, tk: '' };
+let tokenAdm = { exp: 0, tk: '' }, tokenAdmP = null;
+// várias consultas ao mesmo tempo dividem um só pedido de token (o plano grátis da Cloudflare permite 50 chamadas por execução)
 async function tokenFirebase(env) {
+  if (tokenAdm.tk && Date.now() < tokenAdm.exp - 60e3) return tokenAdm.tk;
+  if (!tokenAdmP) tokenAdmP = tokenFirebaseBuscar(env).finally(() => { tokenAdmP = null; });
+  return tokenAdmP;
+}
+async function tokenFirebaseBuscar(env) {
   if (tokenAdm.tk && Date.now() < tokenAdm.exp - 60e3) return tokenAdm.tk;
   const sa = contaServico(env);
   if (!sa) throw new Error('conta de serviço do Firebase ausente ou inválida');
@@ -376,8 +382,13 @@ function limparAssinatura(s) {
 }
 
 // ── chave VAPID (criada uma vez, guardada no banco) ────────────────────────
-let vapidCache = null;
+let vapidCache = null, vapidP = null;
 async function chavesVapid(env) {
+  if (vapidCache) return vapidCache;
+  if (!vapidP) vapidP = chavesVapidBuscar(env).catch(e => { vapidP = null; throw e; });
+  return vapidP;
+}
+async function chavesVapidBuscar(env) {
   if (vapidCache) return vapidCache;
   let v = await db(env, 'GET', 'segredos/vapid');
   if (!v || !v.privada || !v.publica) {
@@ -778,8 +789,13 @@ function primeiroNome(n) { const p = (String(n || '').trim().split(/\s+/)[0] || 
 function remetente(env) { return { email: env.EMAIL_REMETENTE || 'contato@preppersbr.com', name: env.EMAIL_NOME || 'Julio Manna' }; }
 
 // chave das assinaturas dos links de descadastro (criada uma vez, guardada no banco)
-let chaveEmail = null;
+let chaveEmail = null, chaveEmailP = null;
 async function chaveDescadastro(env) {
+  if (chaveEmail) return chaveEmail;
+  if (!chaveEmailP) chaveEmailP = chaveDescadastroBuscar(env).catch(e => { chaveEmailP = null; throw e; });
+  return chaveEmailP;
+}
+async function chaveDescadastroBuscar(env) {
   if (chaveEmail) return chaveEmail;
   let k = await db(env, 'GET', 'segredos/emailChave');
   if (!k) {
