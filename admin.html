@@ -93,6 +93,10 @@ td .email{font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--mut
 .dp-i small{display:block;font-family:'Share Tech Mono',monospace;font-size:11.5px;color:var(--muted);margin-top:4px;word-break:break-all}
 .dp-i .dp-acoes{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dp-i .dp-acoes .btn{padding:6px 10px;font-size:10.5px;letter-spacing:1px}
 .dp-i .dp-acoes .rec{border-color:rgba(255,51,51,.5);color:var(--red);background:none}
+.em-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
+.em-grid .btn{margin:2px 4px 2px 0}
+.em-lista{margin:0 0 0 18px;font-size:15px;line-height:1.6}
+@media(max-width:800px){.em-grid{grid-template-columns:1fr}}
 .exp-linha{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 12px}
 .exp-linha .saved{font-size:13px;color:var(--muted)}
 .mp-btn{display:inline-block;margin-top:6px;padding:5px 9px;font-size:10px;letter-spacing:1px}
@@ -202,6 +206,36 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
           <div id="al-inmet" class="al-lista">▋ CARREGANDO...</div>
           <div class="al-sub" style="margin-top:12px">ÚLTIMOS ENVIADOS</div>
           <div id="al-hist" class="al-lista">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- E-mails (Brevo pelo Worker): campanhas, sequência automática, descadastros e compras do Hotmart -->
+    <div class="title" style="margin-top:24px" id="emails">📧 E-MAILS</div>
+    <div class="subtitle">CAMPANHAS PARA OS MEMBROS · SEQUÊNCIA AUTOMÁTICA · DESCADASTRO E HOTMART</div>
+    <div class="card" style="padding:14px">
+      <div class="al-resumo" id="em-resumo">▋ CARREGANDO...</div>
+      <div class="em-grid">
+        <div>
+          <div class="al-sub">ENVIAR CAMPANHA</div>
+          <div class="al-linha">
+            <select class="input" id="em-modelo"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option></select>
+            <select class="input" id="em-publico"><option value="">Para: todos os membros</option><option value="sentinela">Para: só Sentinela</option><option value="operador">Para: só Operador</option><option value="comando">Para: só Comando</option></select>
+          </div>
+          <button class="btn btn-ghost" type="button" onclick="emTeste()">📨 ENVIAR TESTE PARA MIM</button>
+          <button class="btn" type="button" id="em-enviar" onclick="emCampanha()">📢 ENVIAR CAMPANHA</button>
+          <div class="saved" id="em-msg" style="display:block;margin-top:8px"></div>
+          <p class="al-nota">Ninguém recebe o mesmo e-mail duas vezes. Quem já comprou o Guia não recebe a oferta, e quem se descadastrou não recebe nada. Se passar do limite do dia do Brevo, o resto sai sozinho nas horas seguintes.</p>
+        </div>
+        <div>
+          <div class="al-sub">AUTOMÁTICO (DE HORA EM HORA)</div>
+          <ul class="em-lista">
+            <li>📕 <b>Oferta do Guia</b> — 2 dias depois de a pessoa criar a conta</li>
+            <li>⏰ <b>Lembrete</b> — 5 dias depois, se ela não comprou</li>
+            <li>⭐ <b>Pedido de depoimento</b> — 7 dias depois da compra no Hotmart</li>
+          </ul>
+          <div class="al-sub" style="margin-top:12px">WEBHOOK DO HOTMART</div>
+          <div class="dp-link"><code id="em-hook">—</code> <button class="btn btn-ghost al-mini" type="button" onclick="emCopiarHook()">📋 COPIAR</button> <span class="saved" id="em-hook-msg"></span></div>
         </div>
       </div>
     </div>
@@ -379,7 +413,7 @@ function loadMembers(){
   show('v-panel');loadCourses();
   db.ref('members').on('value', function(snap){
     members = snap.val() || {};
-    render(); mentStart(); mentLista(); alertaIniciar(); dpIniciar();
+    render(); mentStart(); mentLista(); alertaIniciar(); dpIniciar(); emIniciar();
   }, function(err){
     console.warn('Leitura negada', err);
     show('v-rules');
@@ -662,6 +696,48 @@ function alertaUsarInmet(i){
   document.getElementById('al-titulo').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+// ── E-mails (Worker + Brevo) ──
+var emIniciado = false, emDados = null;
+function emIniciar(){ if (emIniciado) return; emIniciado = true; emCarregar(); }
+function emCarregar(){
+  var el = document.getElementById('em-resumo');
+  alertaApi('/admin/email', { acao: 'estado' }).then(function(r){
+    emDados = r;
+    document.getElementById('em-hook').textContent = r.webhookHotmart;
+    var e = r.estado || {}, linhas = [];
+    linhas.push(r.brevo ? '<span style="color:var(--green)">● Brevo conectado</span> · remetente <b>' + esc(r.remetente.email) + '</b>' : '<span style="color:var(--amber)">⚠️ Falta a chave do Brevo (BREVO_API_KEY) no Worker da Cloudflare.</span>');
+    linhas.push('Hoje: <b>' + r.hoje + '</b> de ' + r.limite + ' e-mails · na fila: <b>' + r.fila + '</b> · descadastrados: <b>' + r.descadastrados + '</b> · compradores do Hotmart: <b>' + r.compradores + '</b>');
+    linhas.push('Ainda não receberam a oferta do Guia: <b>' + r.publicoGuia.todos + '</b> membros (Sentinela ' + r.publicoGuia.sentinela + ' · Operador ' + r.publicoGuia.operador + ' · Comando ' + r.publicoGuia.comando + ')');
+    if (e.ts) linhas.push('Automático: última rodada às ' + new Date(e.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (e.erro ? ' · <span style="color:var(--red)">erro: ' + esc(e.erro) + '</span>' : ' · <span style="color:var(--green)">ok</span>'));
+    else if (r.brevo) linhas.push('<span style="color:var(--muted)">Automático: a primeira rodada acontece no minuto 7 da próxima hora.</span>');
+    linhas.push(r.hotmart ? '<span style="color:var(--green)">● Hotmart conectado</span>' : '<span style="color:var(--muted)">Hotmart ainda não conectado (opcional): veja o passo a passo comigo.</span>');
+    el.innerHTML = linhas.join('<br>');
+  }).catch(function(e){
+    el.innerHTML = '<span style="color:var(--amber)">⚠️ ' + esc(e.message) + (/não encontrado/.test(e.message) ? '. Cole o <b>pagamentos/worker.js</b> atualizado no Worker da Cloudflare.' : '') + '</span>';
+  });
+}
+function emMsg(t, c){ var m = document.getElementById('em-msg'); m.style.color = c || 'var(--muted)'; m.innerHTML = t; }
+function emTeste(){
+  emMsg('Enviando teste...');
+  alertaApi('/admin/email', { acao: 'teste', modelo: document.getElementById('em-modelo').value }).then(function(r){ emMsg('✅ Teste enviado para <b>' + esc(r.para) + '</b>. Confira a caixa de entrada (e o spam).', 'var(--green)'); })
+    .catch(function(e){ emMsg('Erro: ' + esc(e.message), 'var(--red)'); });
+}
+function emCampanha(){
+  var mod = document.getElementById('em-modelo'), pub = document.getElementById('em-publico');
+  var nome = mod.options[mod.selectedIndex].text, para = pub.options[pub.selectedIndex].text.replace('Para: ', '');
+  var qtd = emDados && mod.value === 'guia' ? (emDados.publicoGuia[pub.value || 'todos']) : null;
+  if (!confirm('Enviar "' + nome + '" para ' + para + (qtd != null ? ' (' + qtd + ' pessoas que ainda não receberam)' : '') + '?\n\nDica: mande antes um teste para você.')) return;
+  var b = document.getElementById('em-enviar'); b.disabled = true; emMsg('Enviando...');
+  alertaApi('/admin/email', { acao: 'campanha', modelo: mod.value, publico: pub.value }).then(function(r){
+    emMsg(r.alvos ? '✅ ' + r.enviadosAgora + ' enviado' + (r.enviadosAgora === 1 ? '' : 's') + ' agora' + (r.restantes ? ' · ' + r.restantes + ' na fila (saem nas próximas horas, por causa do limite diário)' : '') + '.' : 'Ninguém para receber: todos desse público já receberam esse e-mail.', 'var(--green)');
+    emCarregar();
+  }).catch(function(e){ emMsg('Erro: ' + esc(e.message), 'var(--red)'); }).then(function(){ b.disabled = false; });
+}
+function emCopiarHook(){
+  var t = document.getElementById('em-hook').textContent, m = document.getElementById('em-hook-msg');
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ m.style.color = 'var(--green)'; m.textContent = 'Copiado!'; }).catch(function(){ m.textContent = 'Selecione e copie.'; });
+}
+
 // ── Depoimentos do Guia (Worker) ──
 var dpIniciado = false;
 function dpIniciar(){ if (dpIniciado) return; dpIniciado = true; dpCarregar(); }
@@ -672,6 +748,7 @@ function dpCarregar(){
     b.textContent = r.pendentes.length ? r.pendentes.length + ' NOVO' + (r.pendentes.length > 1 ? 'S' : '') : ''; b.classList.toggle('hidden', !r.pendentes.length);
     document.getElementById('dp-pend').innerHTML = r.pendentes.length ? r.pendentes.map(function(d){
       return '<div class="dp-i">' + dpEstrelas(d.nota) + ' <b>' + esc(d.nome) + '</b>' + (d.cidade || d.uf ? ' · ' + esc([d.cidade, d.uf].filter(Boolean).join('/')) : '') +
+        (d.comprou ? ' <span style="color:var(--green);font-family:\'Share Tech Mono\',monospace;font-size:11px">🛒 COMPROU NO HOTMART</span>' : '') +
         '<div style="margin-top:4px">“' + esc(d.texto) + '”</div><small>✉️ ' + esc(d.email) + ' · ' + quando(d.ts) + '</small>' +
         '<div class="dp-acoes"><button class="btn" onclick="dpAcao(\'aprovar\',\'' + esc(d.id) + '\',true)">✓ APROVAR · COMPRA VERIFICADA</button>' +
         '<button class="btn btn-ghost" onclick="dpAcao(\'aprovar\',\'' + esc(d.id) + '\',false)">APROVAR SEM VERIFICAR</button>' +

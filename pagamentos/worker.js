@@ -62,7 +62,12 @@ const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atra
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
 
 export default {
-  async scheduled(evento, env, ctx) { ctx.waitUntil(rodarAlertas(env).catch(e => console.error('alertas', e.message))); },
+  async scheduled(evento, env, ctx) {
+    // um minuto por hora fica para os e-mails (o limite de chamadas por execução é dividido assim)
+    const min = new Date(evento && evento.scheduledTime || Date.now()).getUTCMinutes();
+    if (min === 7) ctx.waitUntil(rodarEmails(env).catch(e => console.error('emails', e.message)));
+    else ctx.waitUntil(rodarAlertas(env).catch(e => console.error('alertas', e.message)));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const cors = corsHeaders(req, env);
@@ -79,6 +84,9 @@ export default {
       if (req.method === 'GET' && url.pathname === '/depoimentos') return json(await depoimentosPublicos(env), 200, { ...cors, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=60' });
       if (req.method === 'POST' && url.pathname === '/depoimento') return json(await novoDepoimento(req, env, ctx), 200, cors);
       if (req.method === 'POST' && url.pathname === '/admin/depoimentos') return json(await adminDepoimentos(req, env), 200, cors);
+      if (url.pathname === '/descadastrar' && (req.method === 'GET' || req.method === 'POST')) return await descadastrar(req, env, url);
+      if (req.method === 'POST' && url.pathname === '/hotmart') return json(await hotmartWebhook(req, env), 200, {});
+      if (req.method === 'POST' && url.pathname === '/admin/email') return json(await adminEmail(req, env), 200, cors);
       return json({ erro: 'não encontrado' }, 404, cors);
     } catch (e) {
       const st = e.status || 500;
@@ -118,6 +126,8 @@ function status(env) {
     comprador_teste: env.MP_PAYER_EMAIL_TESTE ? 'definido' : 'não definido',
     publicacao_aulas: (env.ADMIN_TOKEN || '').length >= 32 ? 'ligada' : 'desligada (sem ADMIN_TOKEN)',
     alertas_push: 'ligados (versão ' + VERSAO_ALERTAS + ')',
+    email_brevo: env.BREVO_API_KEY ? 'configurado' : 'FALTA BREVO_API_KEY',
+    hotmart: env.HOTMART_HOTTOK ? 'configurado' : 'não configurado',
   };
 }
 const b64u = {
@@ -732,9 +742,258 @@ async function adminDepoimentos(req, env) {
   if (b.acao === 'recusar') { await db(env, 'DELETE', 'depoimentos/pendentes/' + id); return { ok: true }; }
   if (b.acao === 'apagar') { await db(env, 'DELETE', 'depoimentos/aprovados/' + id); return { ok: true }; }
   if (b.acao !== 'listar') throw falha(400, 'ação inválida');
-  const [p, a] = await Promise.all([db(env, 'GET', 'depoimentos/pendentes'), db(env, 'GET', 'depoimentos/aprovados')]);
+  const [p, a, comp] = await Promise.all([db(env, 'GET', 'depoimentos/pendentes'), db(env, 'GET', 'depoimentos/aprovados'), db(env, 'GET', 'compradores?shallow=true')]);
+  const pend = await Promise.all(Object.entries(p || {}).map(async ([k, d]) => ({ id: k, ...d, comprou: !!(comp && d.email && comp[await hashEmail(d.email)]) })));
   return {
-    pendentes: Object.entries(p || {}).map(([k, d]) => ({ id: k, ...d })).sort((x, y) => y.ts - x.ts),
+    pendentes: pend.sort((x, y) => y.ts - x.ts),
     aprovados: Object.entries(a || {}).map(([k, d]) => publicoDepo(k, d)).sort((x, y) => y.ts - x.ts),
   };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  E-MAILS (Brevo) — sequência automática, campanhas do Admin, descadastro e Hotmart
+//  Secrets: BREVO_API_KEY (Brevo → SMTP & API → Chaves de API)
+//           HOTMART_HOTTOK (Hotmart → Ferramentas → Webhook → hottok)   [opcional]
+//  Opcionais (Text): EMAIL_REMETENTE (padrão contato@preppersbr.com), EMAIL_NOME, EMAIL_LIMITE_DIA (padrão 280)
+//
+//  Modelos: emails/auto/<modelo>.html no site, com {{ params.NOME }} e {{ params.DESCADASTRO }}.
+//  Automático (uma vez por hora, pelo gatilho Cron):
+//    guia           2 dias depois do cadastro (só contas criadas depois que a automação foi ligada)
+//    guia-lembrete  5 dias depois do e-mail do Guia, para quem não comprou
+//    depoimento     7 dias depois da compra aprovada no Hotmart
+//  Nunca envia para quem se descadastrou; a oferta do Guia não vai para quem já comprou.
+//  Banco (só o Worker): emails/enviados/<hash>/<modelo>, emails/bloqueados/<hash>, emails/fila,
+//                       emails/dia/<AAAA-MM-DD>, emails/estado, compradores/<hash>, segredos/emailChave
+// ═══════════════════════════════════════════════════════════════════════════
+const MODELOS_EMAIL = {
+  'guia':          { assunto: n => n + ', se a luz cair hoje, sua família sabe o que fazer?', oferta: true },
+  'guia-lembrete': { assunto: n => 'Se a água acabasse hoje, quantos dias vocês aguentariam?', oferta: true },
+  'depoimento':    { assunto: n => n + ', o que você achou do guia?' },
+};
+const emailOk = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || ''));
+const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+async function hashEmail(e) { return hex('email|' + String(e).trim().toLowerCase()); }
+function primeiroNome(n) { const p = (String(n || '').trim().split(/\s+/)[0] || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'-]/g, ''); return p ? p[0].toUpperCase() + p.slice(1).toLowerCase() : 'prepper'; }
+function remetente(env) { return { email: env.EMAIL_REMETENTE || 'contato@preppersbr.com', name: env.EMAIL_NOME || 'Julio · PREPPERS BR' }; }
+
+// chave das assinaturas dos links de descadastro (criada uma vez, guardada no banco)
+let chaveEmail = null;
+async function chaveDescadastro(env) {
+  if (chaveEmail) return chaveEmail;
+  let k = await db(env, 'GET', 'segredos/emailChave');
+  if (!k) {
+    const nova = b64u.enc(crypto.getRandomValues(new Uint8Array(32)));
+    const r = await fetch(urlDb(env, 'segredos/emailChave'), { method: 'PUT', headers: { Authorization: 'Bearer ' + await tokenFirebase(env), 'Content-Type': 'application/json', 'if-match': 'null_etag' }, body: JSON.stringify(nova) });
+    k = r.ok ? nova : await db(env, 'GET', 'segredos/emailChave');
+  }
+  chaveEmail = b64u.dec(k);
+  return chaveEmail;
+}
+async function assinaEmail(env, email) { return b64u.enc((await hmac(await chaveDescadastro(env), txt('descadastro|' + email))).slice(0, 16)); }
+async function linkDescadastro(env, email) {
+  const e = b64u.encStr(email);
+  return new URL(cfg(env, 'WORKER_URL') || 'https://preppers-pagamentos.preppersbr1.workers.dev').origin + '/descadastrar?e=' + e + '&t=' + await assinaEmail(env, email);
+}
+
+let modelosCache = {};
+async function modeloHtml(env, nome) {
+  if (modelosCache[nome] && Date.now() - modelosCache[nome].at < 600e3) return modelosCache[nome].html;
+  const r = await fetch(cfg(env, 'SITE_URL') + '/emails/auto/' + nome + '.html', { cf: { cacheTtl: 300 } });
+  if (!r.ok) throw new Error('modelo de e-mail ' + nome + ' não encontrado (' + r.status + ')');
+  const html = await r.text();
+  modelosCache[nome] = { html, at: Date.now() };
+  return html;
+}
+// envia um modelo para até 90 pessoas numa chamada só (cada uma com seu nome e link de descadastro)
+async function brevoEnviar(env, modelo, alvos, tag) {
+  if (!env.BREVO_API_KEY) throw falha(503, 'Falta a chave do Brevo (BREVO_API_KEY) no Worker da Cloudflare.');
+  const html = await modeloHtml(env, modelo), M = MODELOS_EMAIL[modelo];
+  const versoes = await Promise.all(alvos.map(async a => ({
+    to: [{ email: a.e, name: a.n || undefined }], subject: M.assunto(primeiroNome(a.n)),
+    params: { NOME: primeiroNome(a.n), DESCADASTRO: await linkDescadastro(env, a.e) },
+  })));
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ sender: remetente(env), subject: M.assunto('Olá'), htmlContent: html, messageVersions: versoes, tags: [tag || modelo],
+      headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw falha(502, 'Brevo recusou o envio (' + r.status + '): ' + String(j.message || j.code || '').slice(0, 200));
+  return alvos.length;
+}
+async function contarDia(env, n) {
+  const k = 'emails/dia/' + hojeBR(), atual = (await db(env, 'GET', k)) || 0;
+  if (n) await db(env, 'PUT', k, atual + n);
+  return atual + (n || 0);
+}
+const limiteDia = env => Number(env.EMAIL_LIMITE_DIA) > 0 ? Number(env.EMAIL_LIMITE_DIA) : 280;
+
+// envia uma lista (já filtrada) respeitando o limite do dia; marca quem recebeu
+async function enviarLote(env, modelo, alvos, max, tag) {
+  const feitos = [];
+  for (let i = 0; i < alvos.length && feitos.length < max; i += 90) {
+    const parte = alvos.slice(i, Math.min(i + 90, i + max - feitos.length));
+    await brevoEnviar(env, modelo, parte, tag);
+    feitos.push(...parte);
+  }
+  if (feitos.length) {
+    const agora = Date.now(), mud = {};
+    feitos.forEach(a => { mud['emails/enviados/' + a.h + '/' + modelo] = agora; });
+    await db(env, 'PATCH', '', mud);
+    await contarDia(env, feitos.length);
+  }
+  return feitos.length;
+}
+
+// quem pode receber: e-mail válido, não se descadastrou, (oferta) não comprou, ainda não recebeu este modelo
+async function dadosEmail(env) {
+  const [membros, enviados, bloqueados, compradores] = await Promise.all(['members', 'emails/enviados', 'emails/bloqueados', 'compradores'].map(p => db(env, 'GET', p)));
+  return { membros: membros || {}, enviados: enviados || {}, bloqueados: bloqueados || {}, compradores: compradores || {} };
+}
+async function alvosDeMembros(env, d, modelo, filtro) {
+  const out = [], vistos = {};
+  for (const [uid, m] of Object.entries(d.membros)) {
+    const e = String((m && m.email) || '').trim().toLowerCase();
+    if (!emailOk(e) || vistos[e] || m.emailMarketing === false) continue;
+    vistos[e] = 1;
+    const h = await hashEmail(e);
+    if (d.bloqueados[h] || (d.enviados[h] || {})[modelo]) continue;
+    if (MODELOS_EMAIL[modelo].oferta && d.compradores[h] && !d.compradores[h].reembolso) continue;
+    if (filtro && !filtro(m, h, uid)) continue;
+    out.push({ e, n: m.name || '', h });
+  }
+  return out;
+}
+const nivelMembro = m => (m.level === 'operador' || m.level === 'comando') && Number(m.paidUntil) > Date.now() ? m.level : 'sentinela';
+
+// ── rotina de hora em hora (gatilho Cron) ──────────────────────────────────
+async function rodarEmails(env) {
+  if (!env.BREVO_API_KEY) return { desligado: true };
+  const estado = (await db(env, 'GET', 'emails/estado')) || {};
+  if (!estado.inicio) estado.inicio = Date.now();   // contas antigas não entram na sequência (use a campanha do Admin)
+  let livre = limiteDia(env) - await contarDia(env, 0), feitos = {};
+  const d = await dadosEmail(env), agora = Date.now();
+  try {
+    // 1) pedido de depoimento: compradores com 7 dias
+    if (livre > 0) {
+      const alvos = [];
+      for (const [h, c] of Object.entries(d.compradores)) {
+        if (c.reembolso || !emailOk(c.email) || d.bloqueados[h] || (d.enviados[h] || {}).depoimento) continue;
+        if (agora - (c.ts || agora) >= 7 * 864e5) alvos.push({ e: c.email, n: c.nome || '', h });
+      }
+      feitos.depoimento = await enviarLote(env, 'depoimento', alvos, livre); livre -= feitos.depoimento;
+    }
+    // 2) boas-vindas com a oferta do Guia: contas novas com 2 dias
+    if (livre > 0) {
+      const alvos = await alvosDeMembros(env, d, 'guia', m => (m.createdAt || 0) >= estado.inicio && agora - m.createdAt >= 2 * 864e5);
+      feitos.guia = await enviarLote(env, 'guia', alvos, livre); livre -= feitos.guia;
+    }
+    // 3) campanhas na fila (botão do Admin)
+    if (livre > 0) livre -= (feitos.fila = await entregarFilaEmail(env, d, livre));
+    // 4) lembrete: 5 dias depois do e-mail do Guia, para quem não comprou
+    if (livre > 0) {
+      const alvos = await alvosDeMembros(env, d, 'guia-lembrete', (m, h) => (d.enviados[h] || {}).guia && agora - d.enviados[h].guia >= 5 * 864e5);
+      feitos['guia-lembrete'] = await enviarLote(env, 'guia-lembrete', alvos, livre);
+    }
+    estado.erro = null;
+  } catch (e) { estado.erro = e.publico || e.message; console.error('emails', e.message); }
+  estado.ts = Date.now(); estado.ultimo = feitos;
+  await db(env, 'PUT', 'emails/estado', estado);
+  return feitos;
+}
+async function entregarFilaEmail(env, d, max) {
+  const fila = (await db(env, 'GET', 'emails/fila')) || {};
+  let total = 0;
+  for (const [id, item] of Object.entries(fila)) {
+    if (max - total <= 0) break;
+    // confere de novo quem se descadastrou ou já recebeu enquanto esperava
+    const alvos = (item.alvos || []).filter(a => !d.bloqueados[a.h] && !((d.enviados[a.h] || {})[item.modelo]));
+    const n = await enviarLote(env, item.modelo, alvos, max - total, 'campanha-' + item.modelo);
+    total += n;
+    const resto = alvos.slice(n);
+    await db(env, resto.length ? 'PATCH' : 'DELETE', 'emails/fila/' + id, resto.length ? { alvos: resto } : undefined);
+  }
+  return total;
+}
+
+// ── Admin: estado, teste e campanha ────────────────────────────────────────
+async function adminEmail(req, env) {
+  const { u, adm } = await quem(req, env);
+  if (!adm) throw falha(403, 'Só o administrador.');
+  const b = await corpoJson(req);
+  if (b.acao === 'estado') {
+    const [estado, fila, bloq, comp, dia] = await Promise.all(['emails/estado', 'emails/fila', 'emails/bloqueados?shallow=true', 'compradores', 'emails/dia/' + hojeBR()].map(p => db(env, 'GET', p)));
+    const d = await dadosEmail(env);
+    const publico = {};
+    for (const p of ['', 'sentinela', 'operador', 'comando']) publico[p || 'todos'] = (await alvosDeMembros(env, d, 'guia', p ? m => nivelMembro(m) === p : null)).length;
+    return { brevo: !!env.BREVO_API_KEY, hotmart: !!env.HOTMART_HOTTOK, remetente: remetente(env), limite: limiteDia(env), hoje: dia || 0,
+      estado: estado || null, fila: Object.values(fila || {}).reduce((s, i) => s + (i.alvos || []).length, 0),
+      descadastrados: Object.keys(bloq || {}).length, compradores: Object.keys(comp || {}).length, publicoGuia: publico,
+      webhookHotmart: new URL(req.url).origin + '/hotmart' };
+  }
+  const modelo = String(b.modelo || '');
+  if (!MODELOS_EMAIL[modelo]) throw falha(400, 'Modelo de e-mail inválido.');
+  if (b.acao === 'teste') {
+    await brevoEnviar(env, modelo, [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste');
+    return { ok: true, para: u.email };
+  }
+  if (b.acao === 'campanha') {
+    const p = ['sentinela', 'operador', 'comando'].includes(b.publico) ? b.publico : '';
+    const d = await dadosEmail(env);
+    const jaNaFila = {};
+    Object.values((await db(env, 'GET', 'emails/fila')) || {}).forEach(i => { if (i.modelo === modelo) (i.alvos || []).forEach(a => { jaNaFila[a.h] = 1; }); });
+    const alvos = (await alvosDeMembros(env, d, modelo, p ? m => nivelMembro(m) === p : null)).filter(a => !jaNaFila[a.h]);
+    if (!alvos.length) return { alvos: 0, enviadosAgora: 0, restantes: 0 };
+    const livre = Math.max(0, limiteDia(env) - await contarDia(env, 0));
+    const agora = await enviarLote(env, modelo, alvos, livre, 'campanha-' + modelo);
+    const resto = alvos.slice(agora);
+    if (resto.length) await db(env, 'POST', 'emails/fila', { modelo, alvos: resto, criado: Date.now(), publico: p || 'todos' });
+    return { alvos: alvos.length, enviadosAgora: agora, restantes: resto.length };
+  }
+  throw falha(400, 'ação inválida');
+}
+
+// ── descadastro (link do rodapé e botão "cancelar inscrição" do Gmail/Outlook) ──
+function paginaSimples(titulo, texto) {
+  return new Response('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' + titulo + ' — PREPPERS BR</title></head>' +
+    '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050a08;color:#c8fce8;font-family:Arial,Helvetica,sans-serif;padding:20px;box-sizing:border-box">' +
+    '<div style="max-width:440px;text-align:center;background:#0a1610;border:1px solid #1a3d2a;border-radius:8px;padding:30px 24px"><div style="font-size:40px">🛡️</div>' +
+    '<h1 style="font-size:20px;letter-spacing:2px;color:#00ff88;margin:10px 0">' + titulo + '</h1><p style="font-size:16px;line-height:1.6;margin:0 0 20px">' + texto + '</p>' +
+    '<a href="https://preppersbr.com" style="display:inline-block;padding:11px 18px;border:1px solid #00cc6a;border-radius:4px;color:#00ff88;text-decoration:none">VOLTAR AO SITE</a></div></body></html>',
+    { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+async function descadastrar(req, env, url) {
+  let email = '';
+  try { email = new TextDecoder().decode(b64u.dec(url.searchParams.get('e') || '')).trim().toLowerCase(); } catch (e) {}
+  const t = url.searchParams.get('t') || '';
+  const certo = emailOk(email) ? await assinaEmail(env, email) : '';
+  let dif = certo.length !== t.length || !certo ? 1 : 0;
+  for (let i = 0; i < certo.length; i++) dif |= certo.charCodeAt(i) ^ t.charCodeAt(i);
+  if (dif) return paginaSimples('LINK INVÁLIDO', 'Este link de descadastro não é válido. Se quiser sair da lista, responda qualquer e-mail nosso pedindo para sair.');
+  await db(env, 'PUT', 'emails/bloqueados/' + await hashEmail(email), Date.now());
+  if (req.method === 'POST') return new Response('ok', { status: 200 });
+  return paginaSimples('DESCADASTRO FEITO', 'Pronto: <b>' + email.replace(/[<>&]/g, '') + '</b> não vai mais receber nossos e-mails de novidades. Sua conta no site continua normal.');
+}
+
+// ── Hotmart: compra aprovada → para a oferta do Guia e agenda o pedido de depoimento ──
+async function hotmartWebhook(req, env) {
+  const tk = env.HOTMART_HOTTOK || '';
+  if (tk.length < 8) throw falha(404, 'não encontrado');
+  const veio = req.headers.get('X-HOTMART-HOTTOK') || req.headers.get('x-hotmart-hottok') || '';
+  let dif = veio.length ^ tk.length;
+  for (let i = 0; i < tk.length; i++) dif |= tk.charCodeAt(i) ^ (veio.charCodeAt(i) || 0);
+  if (dif) throw falha(401, 'hottok inválido');
+  const b = await corpoJson(req), dados = b.data || {}, ev = String(b.event || '');
+  const email = String((dados.buyer && dados.buyer.email) || '').trim().toLowerCase();
+  if (!emailOk(email)) return { ignorado: 'sem e-mail' };
+  const h = await hashEmail(email), atual = (await db(env, 'GET', 'compradores/' + h)) || {};
+  if (/^PURCHASE_(APPROVED|COMPLETE)$/.test(ev)) {
+    await db(env, 'PATCH', 'compradores/' + h, { email, nome: limpaTxt(dados.buyer.name, 60), ts: atual.ts || Date.now(), produto: limpaTxt(dados.product && dados.product.name, 80), reembolso: null });
+    return { ok: true };
+  }
+  if (/^PURCHASE_(REFUNDED|CHARGEBACK|CANCELED|PROTEST)$/.test(ev)) {
+    if (atual.email) await db(env, 'PATCH', 'compradores/' + h, { reembolso: Date.now() });
+    return { ok: true };
+  }
+  return { ignorado: ev || 'evento desconhecido' };
 }

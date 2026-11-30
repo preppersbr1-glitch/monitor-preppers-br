@@ -106,3 +106,24 @@ O endereço do Worker deve mostrar `"alertas_push": "ligados (versão 2)"`.
   **Membros → Alertas push**.
 - iPhone/iPad: só com o site adicionado à Tela de Início (iOS 16.4+); a página Membros mostra o passo a passo.
 - Plano grátis da Cloudflare: cada execução entrega até 28 aparelhos; com mais gente, o resto sai nos minutos seguintes.
+
+## E-mails (Brevo)
+
+O Worker envia os e-mails pelo Brevo: campanhas pelo Admin (📧 E-MAILS) e uma sequência automática.
+
+**Secrets / variáveis no Worker**
+
+| Nome | Tipo | Valor |
+|---|---|---|
+| `BREVO_API_KEY` | Secret | Brevo → Configurações → SMTP & API → Chaves de API (começa com `xkeysib-`) |
+| `EMAIL_REMETENTE` | Text (opcional) | remetente autorizado no Brevo; padrão `contato@preppersbr.com` |
+| `EMAIL_NOME` | Text (opcional) | nome do remetente; padrão `Julio · PREPPERS BR` |
+| `EMAIL_LIMITE_DIA` | Text (opcional) | máximo por dia; padrão 280 (plano grátis do Brevo = 300) |
+| `HOTMART_HOTTOK` | Secret (opcional) | Hotmart → Ferramentas → Webhook → o "hottok" da sua conta |
+
+- Modelos: `emails/auto/*.html` no site (`{{ params.NOME }}` e `{{ params.DESCADASTRO }}`).
+- Automático (minuto 7 de cada hora): oferta do Guia 2 dias após o cadastro (só contas criadas depois de ligar),
+  lembrete 5 dias depois para quem não comprou, pedido de depoimento 7 dias após a compra no Hotmart.
+- Descadastro: link assinado no rodapé e botão "cancelar inscrição" do Gmail/Outlook → `emails/bloqueados`.
+- Hotmart: Ferramentas → Webhook → URL `https://<seu-worker>/hotmart`, versão 2.0.0, eventos
+  Compra aprovada, Compra completa, Compra reembolsada, Chargeback e Compra cancelada.
