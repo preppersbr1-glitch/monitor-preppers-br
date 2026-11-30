@@ -754,7 +754,7 @@ async function adminDepoimentos(req, env) {
 //  E-MAILS (Brevo) — sequência automática, campanhas do Admin, descadastro e Hotmart
 //  Secrets: BREVO_API_KEY (Brevo → SMTP & API → Chaves de API)
 //           HOTMART_HOTTOK (Hotmart → Ferramentas → Webhook → hottok)   [opcional]
-//  Opcionais (Text): EMAIL_REMETENTE (padrão contato@preppersbr.com), EMAIL_NOME, EMAIL_LIMITE_DIA (padrão 280)
+//  Opcionais (Text): EMAIL_REMETENTE (padrão contato@preppersbr.com), EMAIL_NOME (padrão Julio Manna), EMAIL_LIMITE_DIA (padrão 280)
 //
 //  Modelos: emails/auto/<modelo>.html no site, com {{ params.NOME }} e {{ params.DESCADASTRO }}.
 //  Automático (uma vez por hora, pelo gatilho Cron):
@@ -774,7 +774,7 @@ const emailOk = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || ''));
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 async function hashEmail(e) { return hex('email|' + String(e).trim().toLowerCase()); }
 function primeiroNome(n) { const p = (String(n || '').trim().split(/\s+/)[0] || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'-]/g, ''); return p ? p[0].toUpperCase() + p.slice(1).toLowerCase() : 'prepper'; }
-function remetente(env) { return { email: env.EMAIL_REMETENTE || 'contato@preppersbr.com', name: env.EMAIL_NOME || 'Julio · PREPPERS BR' }; }
+function remetente(env) { return { email: env.EMAIL_REMETENTE || 'contato@preppersbr.com', name: env.EMAIL_NOME || 'Julio Manna' }; }
 
 // chave das assinaturas dos links de descadastro (criada uma vez, guardada no banco)
 let chaveEmail = null;
