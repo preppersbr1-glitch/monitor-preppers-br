@@ -223,6 +223,7 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
             <select class="input" id="em-publico"><option value="">Para: todos os membros</option><option value="sentinela">Para: só Sentinela</option><option value="operador">Para: só Operador</option><option value="comando">Para: só Comando</option></select>
           </div>
           <button class="btn btn-ghost" type="button" onclick="emTeste()">📨 ENVIAR TESTE PARA MIM</button>
+          <button class="btn btn-ghost" type="button" onclick="emDiag()">🔎 DIAGNOSTICAR BREVO</button>
           <button class="btn" type="button" id="em-enviar" onclick="emCampanha()">📢 ENVIAR CAMPANHA</button>
           <div class="saved" id="em-msg" style="display:block;margin-top:8px"></div>
           <p class="al-nota">Ninguém recebe o mesmo e-mail duas vezes. Quem já comprou o Guia não recebe a oferta, e quem se descadastrou não recebe nada. Se passar do limite do dia do Brevo, o resto sai sozinho nas horas seguintes.</p>
@@ -721,6 +722,23 @@ function emTeste(){
   emMsg('Enviando teste...');
   alertaApi('/admin/email', { acao: 'teste', modelo: document.getElementById('em-modelo').value }).then(function(r){ emMsg('✅ Teste enviado para <b>' + esc(r.para) + '</b>. Confira a caixa de entrada (e o spam).', 'var(--green)'); })
     .catch(function(e){ emMsg('Erro: ' + esc(e.message), 'var(--red)'); });
+}
+function emDiag(){
+  emMsg('Conferindo a chave com o Brevo...');
+  alertaApi('/admin/email', { acao: 'diagnostico' }).then(function(r){
+    if (!r.existe) return emMsg('⚠️ A Cloudflare não tem a BREVO_API_KEY.', 'var(--amber)');
+    var l = ['Chave na Cloudflare: <b>' + esc(r.comeco) + '…' + esc(r.fim) + '</b> · ' + r.tamanho + ' caracteres · tipo ' + esc(r.tipo) + (r.espacos ? ' · tinha espaços/aspas (já ignorados)' : '')];
+    if (r.brevo === 200) {
+      l.push('<span style="color:var(--green)">✅ Brevo aceitou a chave</span> · conta <b>' + esc(r.conta.email) + '</b>' + (r.conta.empresa ? ' (' + esc(r.conta.empresa) + ')' : ''));
+      var rem = (r.remetentes || []), achou = rem.some(function(x){ return x.email.toLowerCase() === r.remetente.email.toLowerCase(); });
+      l.push('Remetentes no Brevo: ' + (rem.length ? rem.map(function(x){ return esc(x.nome) + ' &lt;' + esc(x.email) + '&gt;' + (x.ativo ? '' : ' (não confirmado)'); }).join(', ') : 'nenhum'));
+      l.push(achou ? '<span style="color:var(--green)">✅ O site envia como ' + esc(r.remetente.email) + ', que está cadastrado.</span>' : '<span style="color:var(--amber)">⚠️ O site envia como ' + esc(r.remetente.email) + ', mas esse remetente não está no Brevo. Crie EMAIL_REMETENTE na Cloudflare com um dos e-mails acima.</span>');
+    } else {
+      l.push('<span style="color:var(--red)">❌ Brevo recusou a chave (' + r.brevo + '): ' + esc(r.mensagem || '') + '</span>');
+      l.push('Compare o começo e o fim acima com a chave que você gerou no Brevo. Se forem diferentes, a Cloudflare está com a chave antiga: edite a BREVO_API_KEY e clique em Deploy.');
+    }
+    emMsg(l.join('<br>'), 'var(--text)');
+  }).catch(function(e){ emMsg('Erro: ' + esc(e.message) + (/inválido|não encontrado/.test(e.message) ? '. Cole o pagamentos/worker.js atualizado na Cloudflare.' : ''), 'var(--red)'); });
 }
 function emCampanha(){
   var mod = document.getElementById('em-modelo'), pub = document.getElementById('em-publico');
