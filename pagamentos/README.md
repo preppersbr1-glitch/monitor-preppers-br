@@ -117,7 +117,7 @@ O Worker envia os e-mails pelo Brevo: campanhas pelo Admin (📧 E-MAILS) e uma 
 |---|---|---|
 | `BREVO_API_KEY` | Secret | Brevo → Configurações → SMTP & API → Chaves de API (começa com `xkeysib-`) |
 | `EMAIL_REMETENTE` | Text (opcional) | remetente autorizado no Brevo; padrão `contato@preppersbr.com` |
-| `EMAIL_NOME` | Text (opcional) | nome do remetente; padrão `Julio · PREPPERS BR` |
+| `EMAIL_NOME` | Text (opcional) | nome do remetente; padrão `Julio Manna` |
 | `EMAIL_LIMITE_DIA` | Text (opcional) | máximo por dia; padrão 280 (plano grátis do Brevo = 300) |
 | `HOTMART_HOTTOK` | Secret (opcional) | Hotmart → Ferramentas → Webhook → o "hottok" da sua conta |
 
