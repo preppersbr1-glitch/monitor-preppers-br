@@ -769,6 +769,7 @@ const MODELOS_EMAIL = {
   'guia':          { assunto: n => n + ', se a luz cair hoje, sua família sabe o que fazer?', oferta: true },
   'guia-lembrete': { assunto: n => 'Se a água acabasse hoje, quantos dias vocês aguentariam?', oferta: true },
   'depoimento':    { assunto: n => n + ', o que você achou do guia?' },
+  'planos':        { assunto: n => n + ', por R$ 9,90 você desbloqueia o Monitor Global e 5 cursos', soSentinela: true },
 };
 const emailOk = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || ''));
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -871,6 +872,7 @@ async function alvosDeMembros(env, d, modelo, filtro) {
     const h = await hashEmail(e);
     if (d.bloqueados[h] || (d.enviados[h] || {})[modelo]) continue;
     if (MODELOS_EMAIL[modelo].oferta && d.compradores[h] && !d.compradores[h].reembolso) continue;
+    if (MODELOS_EMAIL[modelo].soSentinela && nivelMembro(m) !== 'sentinela') continue;   // convite para assinar: só quem não paga
     if (filtro && !filtro(m, h, uid)) continue;
     out.push({ e, n: m.name || '', h });
   }
@@ -938,9 +940,10 @@ async function adminEmail(req, env) {
     const d = await dadosEmail(env);
     const publico = {};
     for (const p of ['', 'sentinela', 'operador', 'comando']) publico[p || 'todos'] = (await alvosDeMembros(env, d, 'guia', p ? m => nivelMembro(m) === p : null)).length;
+    const publicoPlanos = (await alvosDeMembros(env, d, 'planos', null)).length;
     return { brevo: !!env.BREVO_API_KEY, hotmart: !!env.HOTMART_HOTTOK, remetente: remetente(env), limite: limiteDia(env), hoje: dia || 0,
       estado: estado || null, fila: Object.values(fila || {}).reduce((s, i) => s + (i.alvos || []).length, 0),
-      descadastrados: Object.keys(bloq || {}).length, compradores: Object.keys(comp || {}).length, publicoGuia: publico,
+      descadastrados: Object.keys(bloq || {}).length, compradores: Object.keys(comp || {}).length, publicoGuia: publico, publicoPlanos,
       webhookHotmart: new URL(req.url).origin + '/hotmart' };
   }
   // diagnóstico da chave: mostra só o começo e o fim (nunca a chave inteira) e pergunta ao Brevo de quem é a conta
