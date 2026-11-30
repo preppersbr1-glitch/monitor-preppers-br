@@ -799,8 +799,11 @@ async function linkDescadastro(env, email) {
 let modelosCache = {};
 async function modeloHtml(env, nome) {
   if (modelosCache[nome] && Date.now() - modelosCache[nome].at < 600e3) return modelosCache[nome].html;
-  const r = await fetch(cfg(env, 'SITE_URL') + '/emails/auto/' + nome + '.html', { cf: { cacheTtl: 300 } });
-  if (!r.ok) throw new Error('modelo de e-mail ' + nome + ' não encontrado (' + r.status + ')');
+  let r = null;
+  for (let i = 0; i < 2 && !(r && r.ok); i++) {   // o site pode estar terminando de publicar: tenta 2 vezes
+    try { r = await fetch(cfg(env, 'SITE_URL') + '/emails/auto/' + nome + '.html?v=' + Math.floor(Date.now() / 60e3), { cf: { cacheTtl: 60 } }); } catch (e) { r = null; }
+  }
+  if (!r || !r.ok) throw falha(503, 'O modelo do e-mail "' + nome + '" ainda não está no site (' + (r ? r.status : 'sem resposta') + '). Se o site acabou de ser atualizado, espere 2 minutos e tente de novo.');
   const html = await r.text();
   modelosCache[nome] = { html, at: Date.now() };
   return html;
@@ -934,6 +937,11 @@ async function entregarFilaEmail(env, d, max) {
 async function adminEmail(req, env) {
   const { u, adm } = await quem(req, env);
   if (!adm) throw falha(403, 'Só o administrador.');
+  // para o admin, qualquer erro inesperado aparece com o motivo (em vez de "Erro interno")
+  try { return await adminEmailAcao(req, env, u); }
+  catch (e) { if (e.publico) throw e; console.error('admin/email', e.stack || e.message); throw falha(500, 'Erro na parte de e-mails: ' + String(e.message || e).slice(0, 220)); }
+}
+async function adminEmailAcao(req, env, u) {
   const b = await corpoJson(req);
   if (b.acao === 'estado') {
     const [estado, fila, bloq, comp, dia] = await Promise.all(['emails/estado', 'emails/fila', 'emails/bloqueados?shallow=true', 'compradores', 'emails/dia/' + hojeBR()].map(p => db(env, 'GET', p)));
