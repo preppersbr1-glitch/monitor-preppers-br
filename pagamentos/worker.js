@@ -805,20 +805,32 @@ async function modeloHtml(env, nome) {
   return html;
 }
 // envia um modelo para até 90 pessoas numa chamada só (cada uma com seu nome e link de descadastro)
+function chaveBrevo(env) {
+  const k = String(env.BREVO_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  if (!k) throw falha(503, 'Falta a chave do Brevo (BREVO_API_KEY) no Worker da Cloudflare.');
+  if (/^xsmtpsib-/.test(k)) throw falha(400, 'A BREVO_API_KEY na Cloudflare é a chave SMTP (xsmtpsib-...). Gere uma "Chave de API" no Brevo (começa com xkeysib-) e troque na Cloudflare.');
+  return k;
+}
 async function brevoEnviar(env, modelo, alvos, tag) {
-  if (!env.BREVO_API_KEY) throw falha(503, 'Falta a chave do Brevo (BREVO_API_KEY) no Worker da Cloudflare.');
+  const chave = chaveBrevo(env);
   const html = await modeloHtml(env, modelo), M = MODELOS_EMAIL[modelo];
   const versoes = await Promise.all(alvos.map(async a => ({
     to: [{ email: a.e, name: a.n || undefined }], subject: M.assunto(primeiroNome(a.n)),
     params: { NOME: primeiroNome(a.n), DESCADASTRO: await linkDescadastro(env, a.e) },
   })));
   const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+    method: 'POST', headers: { 'api-key': chave, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ sender: remetente(env), subject: M.assunto('Olá'), htmlContent: html, messageVersions: versoes, tags: [tag || modelo],
       headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw falha(502, 'Brevo recusou o envio (' + r.status + '): ' + String(j.message || j.code || '').slice(0, 200));
+  if (!r.ok) {
+    let dica = '';
+    if (r.status === 401 && /key not found|invalid/i.test(j.message || '')) dica = ' → A chave BREVO_API_KEY na Cloudflare não é válida: gere uma nova "Chave de API" no Brevo (xkeysib-...) e cole de novo na Cloudflare.';
+    else if (r.status === 401 && /ip/i.test(j.message || '')) dica = ' → O Brevo bloqueou o servidor por IP: em Brevo → Segurança → IPs autorizados, desative o bloqueio por IP.';
+    else if (/sender/i.test(j.message || '')) dica = ' → O remetente ' + remetente(env).email + ' não está validado no Brevo (Remetentes, domínio, IPs → Remetentes) ou é outro e-mail: ajuste EMAIL_REMETENTE na Cloudflare.';
+    throw falha(502, 'Brevo recusou o envio (' + r.status + '): ' + String(j.message || j.code || '').slice(0, 200) + dica);
+  }
   return alvos.length;
 }
 async function contarDia(env, n) {
