@@ -219,7 +219,7 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
         <div>
           <div class="al-sub">ENVIAR CAMPANHA</div>
           <div class="al-linha">
-            <select class="input" id="em-modelo"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option></select>
+            <select class="input" id="em-modelo" onchange="emModelo()"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option><option value="planos">⭐ Convite: Operador e Comando (só Sentinela)</option></select>
             <select class="input" id="em-publico"><option value="">Para: todos os membros</option><option value="sentinela">Para: só Sentinela</option><option value="operador">Para: só Operador</option><option value="comando">Para: só Comando</option></select>
           </div>
           <button class="btn btn-ghost" type="button" onclick="emTeste()">📨 ENVIAR TESTE PARA MIM</button>
@@ -709,6 +709,7 @@ function emCarregar(){
     linhas.push(r.brevo ? '<span style="color:var(--green)">● Brevo conectado</span> · remetente <b>' + esc(r.remetente.email) + '</b>' : '<span style="color:var(--amber)">⚠️ Falta a chave do Brevo (BREVO_API_KEY) no Worker da Cloudflare.</span>');
     linhas.push('Hoje: <b>' + r.hoje + '</b> de ' + r.limite + ' e-mails · na fila: <b>' + r.fila + '</b> · descadastrados: <b>' + r.descadastrados + '</b> · compradores do Hotmart: <b>' + r.compradores + '</b>');
     linhas.push('Ainda não receberam a oferta do Guia: <b>' + r.publicoGuia.todos + '</b> membros (Sentinela ' + r.publicoGuia.sentinela + ' · Operador ' + r.publicoGuia.operador + ' · Comando ' + r.publicoGuia.comando + ')');
+    if (r.publicoPlanos != null) linhas.push('Ainda não receberam o convite para Operador/Comando: <b>' + r.publicoPlanos + '</b> Sentinelas');
     if (e.ts) linhas.push('Automático: última rodada às ' + new Date(e.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (e.erro ? ' · <span style="color:var(--red)">erro: ' + esc(e.erro) + '</span>' : ' · <span style="color:var(--green)">ok</span>'));
     else if (r.brevo) linhas.push('<span style="color:var(--muted)">Automático: a primeira rodada acontece no minuto 7 da próxima hora.</span>');
     linhas.push(r.hotmart ? '<span style="color:var(--green)">● Hotmart conectado</span>' : '<span style="color:var(--muted)">Hotmart ainda não conectado (opcional): veja o passo a passo comigo.</span>');
@@ -740,10 +741,17 @@ function emDiag(){
     emMsg(l.join('<br>'), 'var(--text)');
   }).catch(function(e){ emMsg('Erro: ' + esc(e.message) + (/inválido|não encontrado/.test(e.message) ? '. Cole o pagamentos/worker.js atualizado na Cloudflare.' : ''), 'var(--red)'); });
 }
+// o convite para os planos só vai para Sentinela: trava o público
+function emModelo(){
+  var pl = document.getElementById('em-modelo').value === 'planos', pub = document.getElementById('em-publico');
+  if (pl) pub.value = 'sentinela';
+  pub.disabled = pl;
+}
 function emCampanha(){
   var mod = document.getElementById('em-modelo'), pub = document.getElementById('em-publico');
   var nome = mod.options[mod.selectedIndex].text, para = pub.options[pub.selectedIndex].text.replace('Para: ', '');
-  var qtd = emDados && mod.value === 'guia' ? (emDados.publicoGuia[pub.value || 'todos']) : null;
+  if (mod.value === 'planos') para = 'os membros Sentinela';
+  var qtd = !emDados ? null : mod.value === 'guia' ? emDados.publicoGuia[pub.value || 'todos'] : mod.value === 'planos' ? emDados.publicoPlanos : null;
   if (!confirm('Enviar "' + nome + '" para ' + para + (qtd != null ? ' (' + qtd + ' pessoas que ainda não receberam)' : '') + '?\n\nDica: mande antes um teste para você.')) return;
   var b = document.getElementById('em-enviar'); b.disabled = true; emMsg('Enviando...');
   alertaApi('/admin/email', { acao: 'campanha', modelo: mod.value, publico: pub.value }).then(function(r){
