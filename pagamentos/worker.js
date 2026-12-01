@@ -61,7 +61,7 @@ const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atra
 
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
 // muda a cada atualização: aparece em GET / e no Admin, para conferir se a Cloudflare está com o código novo
-const VERSAO_WORKER = '2026-12-01.1';
+const VERSAO_WORKER = '2026-12-01.2';
 
 export default {
   async scheduled(evento, env, ctx) {
@@ -1012,7 +1012,8 @@ async function adminEmailAcao(req, env, u) {
   if (b.acao === 'daily-teste') {
     const n = await noticiasDoDia(env);
     if (!n.length) throw falha(503, 'Não encontrei notícias agora: as fontes podem estar fora do ar.');
-    await brevoEnviar(env, 'daily', [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste', { html: htmlDaily(await modeloHtml(env, 'daily'), n), assunto: assuntoDaily(n) });
+    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja()]);
+    await brevoEnviar(env, 'daily', [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste', { html: htmlDaily(modelo, n, htmlLoja(loja)), assunto: assuntoDaily(n) });
     return { ok: true, para: u.email };
   }
   if (b.acao === 'daily-ativar') { await db(env, 'PUT', 'daily/config', { ativo: b.ativo !== false }); return { ok: true, ativo: b.ativo !== false }; }
@@ -1248,7 +1249,54 @@ async function noticiasDoDia(env) {
   return escolherNoticias([].concat(...res), Date.now(), 5);
 }
 const escHtml = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function htmlDaily(modelo, noticias) {
+// Vitrine da loja Outlanders no Daily (igual à do site): produtos publicados, disponíveis e com foto, sorteados
+const LOJA_OUTLANDERS = 'https://outlandersadventure.com';
+async function produtosLoja(qtd = 4) {
+  try {
+    const r = await fetch(LOJA_OUTLANDERS + '/products.json?limit=250', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PreppersBR-Daily/1.0)' }, cf: { cacheTtl: 1800 } });
+    if (!r.ok) return [];
+    const lista = [];
+    for (const p of ((await r.json()).products || [])) {
+      const vs = (p.variants || []).filter(v => v.available && Number(v.price) > 0).sort((a, b) => Number(a.price) - Number(b.price));
+      const foto = p.images && p.images[0] && p.images[0].src;
+      if (!vs.length || !foto || !p.handle || !/^https:\/\//.test(foto)) continue;
+      const v = vs[0];
+      lista.push({ h: p.handle, t: String(p.title || ''), img: foto, preco: Number(v.price), de: Number(v.compare_at_price) > Number(v.price) ? Number(v.compare_at_price) : 0, varias: Number(vs[vs.length - 1].price) > Number(v.price) });
+    }
+    for (let i = lista.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lista[i], lista[j]] = [lista[j], lista[i]]; }
+    return lista.slice(0, qtd);
+  } catch (e) { console.error('loja', e.message); return []; }
+}
+const realBR = v => 'R$&nbsp;' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function htmlLoja(produtos) {
+  if (produtos.length < 2) return '';
+  const utm = 'utm_source=preppersbr&utm_medium=email&utm_campaign=daily';
+  const ps = produtos.slice(0, produtos.length >= 4 ? 4 : 2);
+  const cartao = p => {
+    const off = p.de ? Math.round((1 - p.preco / p.de) * 100) : 0, url = escHtml(LOJA_OUTLANDERS + '/products/' + encodeURIComponent(p.h) + '?' + utm);
+    return '<td width="50%" valign="top" style="width:50%;padding:5px;">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#050a08;border:1px solid #1a3d2a;border-radius:6px;">' +
+      '<tr><td bgcolor="#f4f4f2" align="center" style="background:#f4f4f2;border-radius:6px 6px 0 0;padding:0;">' +
+      '<a href="' + url + '" target="_blank"><img src="' + escHtml(p.img + (p.img.includes('?') ? '&' : '?') + 'width=400&height=400&pad_color=f4f4f2') + '" width="250" height="250" alt="' + escHtml(p.t) + '" style="display:block;width:100%;max-width:250px;height:auto;border:0;"></a></td></tr>' +
+      '<tr><td style="padding:10px 10px 12px;font-family:Arial,Helvetica,sans-serif;">' +
+      '<a href="' + url + '" target="_blank" style="display:block;font-size:14px;font-weight:bold;line-height:1.3;color:#e8fff4;text-decoration:none;">' + escHtml(p.t.length > 60 ? p.t.slice(0, 57).replace(/\s+\S*$/, '') + '…' : p.t) + '</a>' +
+      '<div style="margin:6px 0 9px;font-size:16px;font-weight:bold;color:#00ff88;">' + (p.de ? '<s style="font-size:12px;color:#8fc4a9;font-weight:normal;">' + realBR(p.de) + '</s> ' : '') + (p.varias ? '<span style="font-size:11px;color:#8fc4a9;font-weight:normal;">a partir de </span>' : '') + realBR(p.preco) + (off >= 5 ? ' <span style="font-size:11px;background:#ff3333;color:#fff;padding:1px 5px;border-radius:3px;">-' + off + '%</span>' : '') + '</div>' +
+      '<a href="' + url + '" target="_blank" style="display:block;text-align:center;background:#ffb300;color:#000000;font-size:12px;font-weight:bold;letter-spacing:1px;padding:8px 4px;border-radius:4px;text-decoration:none;">VER PRODUTO ▸</a>' +
+      '</td></tr></table></td>';
+  };
+  let linhas = '';
+  for (let i = 0; i < ps.length; i += 2) linhas += '<tr>' + cartao(ps[i]) + cartao(ps[i + 1]) + '</tr>';
+  return '<tr><td style="padding:16px 0 0;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0a1610" style="background:#0a1610;border:1px solid #1a3d2a;border-radius:8px;">' +
+    '<tr><td style="padding:16px 13px 6px 18px;font-family:Arial,Helvetica,sans-serif;">' +
+    '<div style="font-family:\'Courier New\',monospace;font-size:10px;letter-spacing:2px;color:#4a7a60;">PARCEIRO OFICIAL · ANÚNCIO</div>' +
+    '<div style="font-size:16px;font-weight:bold;letter-spacing:2px;color:#ffb300;margin-top:3px;">🏕️ LOJA OUTLANDERS ADVENTURE</div>' +
+    '<div style="font-size:14px;color:#8fc4a9;margin-top:2px;">Equipamentos testados em campo para a sua preparação</div></td></tr>' +
+    '<tr><td style="padding:6px 8px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + linhas + '</table></td></tr>' +
+    '<tr><td align="center" style="padding:6px 18px 16px;"><a href="' + escHtml(LOJA_OUTLANDERS + '/?' + utm) + '" target="_blank" style="font-family:\'Courier New\',monospace;font-size:13px;letter-spacing:1.5px;color:#ffb300;text-decoration:none;border:1px solid #7a5a10;padding:8px 14px;border-radius:4px;">VER A LOJA COMPLETA ▸</a></td></tr>' +
+    '</table></td></tr>';
+}
+function htmlDaily(modelo, noticias, loja = '') {
   const data = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', timeZone: 'UTC' }).toUpperCase();
   const blocos = noticias.map((n, i) => {
     const h = n.ts ? Math.max(1, Math.round((Date.now() - n.ts) / 3600e3)) : null;
@@ -1261,7 +1309,8 @@ function htmlDaily(modelo, noticias) {
       '</td></tr></table>';
   }).join('');
   // troca todas as ocorrências (e nunca usa "$" especial do replace: o texto das notícias vai como função)
-  return modelo.replace(/<!--[\s\S]*?-->/g, '').replace(/%%DATA%%/g, () => data).replace(/%%NOTICIAS%%/g, () => blocos)
+  // a vitrine fica num comentário no modelo: um Worker antigo simplesmente a apaga junto com os comentários
+  return modelo.replace(/<!--%%LOJA%%-->/g, () => loja).replace(/<!--[\s\S]*?-->/g, '').replace(/%%DATA%%/g, () => data).replace(/%%NOTICIAS%%/g, () => blocos)
     .replace(/%%PREVIA%%/g, () => escHtml(noticias.map(n => n.titulo).join(' · ').slice(0, 140)));
 }
 function assuntoDaily(noticias) {
@@ -1277,7 +1326,8 @@ async function rodarDaily(env, forcar) {
   try {
     const noticias = await noticiasDoDia(env);
     if (noticias.length < 3) throw new Error('poucas notícias relevantes hoje (' + noticias.length + '): as fontes podem estar fora do ar');
-    const html = htmlDaily(await modeloHtml(env, 'daily'), noticias), assunto = assuntoDaily(noticias);
+    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja()]);
+    const html = htmlDaily(modelo, noticias, htmlLoja(loja)), assunto = assuntoDaily(noticias);
     const ins = (await db(env, 'GET', 'daily/inscritos')) || {};
     const alvos = Object.entries(ins).filter(([h, x]) => x && emailOk(x.email)).map(([h, x]) => ({ e: x.email, n: x.nome || '', h }));
     const livre = Math.max(0, limiteDia(env) - await contarDia(env, 0));
