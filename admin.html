@@ -219,7 +219,7 @@ textarea.input{resize:vertical;font-family:'Rajdhani',sans-serif;font-size:16px}
         <div>
           <div class="al-sub">ENVIAR CAMPANHA</div>
           <div class="al-linha">
-            <select class="input" id="em-modelo" onchange="emModelo()"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option><option value="planos">⭐ Convite: Operador e Comando (só Sentinela)</option><option value="daily-convite">📰 Convite: Daily Preppers (quem ainda não assina)</option></select>
+            <select class="input" id="em-modelo" onchange="emModelo()"><option value="guia">📕 Oferta do Guia</option><option value="guia-lembrete">⏰ Lembrete do Guia</option><option value="planos">⭐ Convite: Operador e Comando (só Sentinela)</option></select>
             <select class="input" id="em-publico"><option value="">Para: todos os membros</option><option value="sentinela">Para: só Sentinela</option><option value="operador">Para: só Operador</option><option value="comando">Para: só Comando</option></select>
           </div>
           <button class="btn btn-ghost" type="button" onclick="emTeste()">📨 ENVIAR TESTE PARA MIM</button>
@@ -733,7 +733,7 @@ function dyCarregar(){
   var el = document.getElementById('dy-resumo');
   alertaApi('/admin/email', { acao: 'daily-estado' }).then(function(r){
     dyAtivo = r.ativo; document.getElementById('dy-liga').textContent = r.ativo ? '⏸ PAUSAR' : '▶ LIGAR';
-    var u = r.ultimo, l = (r.ativo ? '<span style="color:var(--green)">● Ligado</span>' : '<span style="color:var(--amber)">⏸ Pausado</span>') + ' · <b>' + r.inscritos + '</b> inscrito' + (r.inscritos === 1 ? '' : 's');
+    var u = r.ultimo, l = (r.ativo ? '<span style="color:var(--green)">● Ligado</span>' : '<span style="color:var(--amber)">⏸ Pausado</span>') + ' · <b>' + r.inscritos + '</b> recebe' + (r.inscritos === 1 ? '' : 'm') + (r.membros != null ? ' <span style="color:var(--muted)">(' + r.membros + ' membro' + (r.membros === 1 ? '' : 's') + ' + ' + r.deFora + ' de fora do site · ' + r.cancelaram + ' cancelou' + (r.cancelaram === 1 ? '' : 'aram') + ')</span>' : '');
     if (u) l += '<br>Último: ' + new Date(u.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (u.erro ? ' · <span style="color:var(--red)">erro: ' + esc(u.erro) + '</span>' : ' · ' + (u.enviados || 0) + ' enviados');
     el.innerHTML = l;
   }).catch(function(e){ el.innerHTML = '<span style="color:var(--amber)">⚠️ ' + esc(e.message) + (/inválido|não encontrado/.test(e.message) ? '. Cole o pagamentos/worker.js atualizado na Cloudflare.' : '') + '</span>'; });

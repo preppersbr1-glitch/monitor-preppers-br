@@ -61,7 +61,7 @@ const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atra
 
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
 // muda a cada atualização: aparece em GET / e no Admin, para conferir se a Cloudflare está com o código novo
-const VERSAO_WORKER = '2026-12-01.2';
+const VERSAO_WORKER = '2026-12-01.3';
 
 export default {
   async scheduled(evento, env, ctx) {
@@ -1002,8 +1002,8 @@ async function adminEmailAcao(req, env, u) {
     return r;
   }
   if (b.acao === 'daily-estado') {
-    const [conf, est, ins] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/estado'), db(env, 'GET', 'daily/inscritos?shallow=true')]);
-    return { ativo: !(conf && conf.ativo === false), inscritos: Object.keys(ins || {}).length, ultimo: est || null };
+    const [conf, est, alvos, saiu] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/estado'), alvosDaily(env), db(env, 'GET', 'daily/saiu?shallow=true')]);
+    return { ativo: !(conf && conf.ativo === false), inscritos: alvos.length, membros: alvos.filter(a => a.membro).length, deFora: alvos.filter(a => !a.membro).length, cancelaram: Object.keys(saiu || {}).length, ultimo: est || null };
   }
   if (b.acao === 'daily-previa') {
     const n = await noticiasDoDia(env);
@@ -1057,7 +1057,7 @@ async function descadastrar(req, env, url) {
   for (let i = 0; i < certo.length; i++) dif |= certo.charCodeAt(i) ^ t.charCodeAt(i);
   if (dif) return paginaSimples('LINK INVÁLIDO', 'Este link de descadastro não é válido. Se quiser sair da lista, responda qualquer e-mail nosso pedindo para sair.');
   const hd = await hashEmail(email);
-  await db(env, 'PATCH', '', { ['emails/bloqueados/' + hd]: Date.now(), ['daily/inscritos/' + hd]: null });
+  await db(env, 'PATCH', '', { ['emails/bloqueados/' + hd]: Date.now(), ['daily/inscritos/' + hd]: null, ['daily/saiu/' + hd]: Date.now() });
   if (req.method === 'POST') return new Response('ok', { status: 200 });
   return paginaSimples('DESCADASTRO FEITO', 'Pronto: <b>' + email.replace(/[<>&]/g, '') + '</b> não vai mais receber nossos e-mails de novidades. Sua conta no site continua normal.');
 }
@@ -1194,10 +1194,39 @@ async function confereLinkDaily(env, url, acao) {
   const certo = b64u.enc((await hmac(await chaveDescadastro(env), txt('daily|' + acao + '|' + email))).slice(0, 16));
   return igualSeguro(url.searchParams.get('t') || '', certo) ? email : '';
 }
+// Quem recebe: TODOS os membros com e-mail + quem se inscreveu pelo site (daily/inscritos),
+// menos quem cancelou o Daily (daily/saiu) ou se descadastrou de tudo (emails/bloqueados).
+async function alvosDaily(env) {
+  const [membros, inscritos, saiu, bloq] = await Promise.all(['members', 'daily/inscritos', 'daily/saiu?shallow=true', 'emails/bloqueados'].map(p => db(env, 'GET', p)));
+  const ins = inscritos || {}, out = [], vistos = {};
+  const add = async (email, nome, membro, semMarketing) => {
+    const e = String(email || '').trim().toLowerCase();
+    if (!emailOk(e) || vistos[e]) return;
+    vistos[e] = 1;
+    const h = await hashEmail(e);
+    if (recebeDaily(h, ins, saiu || {}, bloq || {}, semMarketing)) out.push({ e, n: nome || '', h, membro });
+  };
+  for (const m of Object.values(membros || {})) if (m) await add(m.email, m.name, true, m.emailMarketing === false);
+  for (const x of Object.values(inscritos || {})) if (x) await add(x.email, x.nome, false);
+  return out;
+}
+// pediu o Daily depois de se descadastrar de tudo (ou de desligar o marketing) → recebe só o Daily
+function recebeDaily(h, ins, saiu, bloq, semMarketing) {
+  if (saiu[h]) return false;
+  const pediu = ins[h] && Number(ins[h].ts) || 0;
+  if (bloq[h] && !(pediu > Number(bloq[h]))) return false;
+  if (semMarketing && !pediu) return false;
+  return true;
+}
+async function sairDaily(env, email) {
+  const h = await hashEmail(email);
+  await db(env, 'PATCH', '', { ['daily/saiu/' + h]: Date.now(), ['daily/inscritos/' + h]: null });
+}
 async function inscreverDaily(env, email, nome, origem) {
-  const h = await hashEmail(email), atual = await db(env, 'GET', 'daily/inscritos/' + h);
-  if (!atual) await db(env, 'PUT', 'daily/inscritos/' + h, { email, nome: limpaTxt(nome, 60), ts: Date.now(), origem });
-  return !atual;
+  const h = await hashEmail(email), [atual, saiu] = await Promise.all([db(env, 'GET', 'daily/inscritos/' + h), db(env, 'GET', 'daily/saiu/' + h)]);
+  await db(env, 'PUT', 'daily/inscritos/' + h, { email, nome: limpaTxt(nome || (atual && atual.nome) || '', 60), ts: Date.now(), origem: (atual && atual.origem) || origem });
+  if (saiu) await db(env, 'DELETE', 'daily/saiu/' + h);
+  return !atual || !!saiu;
 }
 async function dailyInscrever(req, env) {
   // logado: inscreve direto com o e-mail da conta
@@ -1213,7 +1242,7 @@ async function dailyInscrever(req, env) {
   if (b.site || !(Number(b.tempo) >= 2500)) return { ok: true, confirmar: true };   // robô
   const email = limpaTxt(b.email, 120).toLowerCase(), nome = limpaTxt(b.nome, 40);
   if (!emailOk(email)) throw falha(400, 'Digite um e-mail válido.');
-  if (await db(env, 'GET', 'daily/inscritos/' + await hashEmail(email))) return { ok: true, jaInscrito: true };
+  { const hi = await hashEmail(email); const [ja, saiu] = await Promise.all([db(env, 'GET', 'daily/inscritos/' + hi), db(env, 'GET', 'daily/saiu/' + hi)]); if (ja && !saiu) return { ok: true, jaInscrito: true }; }
   const ipH = await hex('daily|' + (req.headers.get('CF-Connecting-IP') || 'sem-ip'));
   const envios = ((await db(env, 'GET', 'daily/ip/' + ipH)) || []).filter(t => Date.now() - t < 864e5);
   if (envios.length >= 5) throw falha(429, 'Muitas inscrições hoje a partir desta conexão. Tente amanhã.');
@@ -1229,7 +1258,7 @@ async function dailyLink(req, env, url, acao) {
     await inscreverDaily(env, email, url.searchParams.get('n') || '', 'link');
     return paginaSimples('INSCRIÇÃO CONFIRMADA', '📰 Pronto! Você vai receber o <b>Daily Preppers</b> todo dia às 7h com as 5 notícias que importam para quem se prepara.');
   }
-  await db(env, 'DELETE', 'daily/inscritos/' + await hashEmail(email));
+  await sairDaily(env, email);
   if (req.method === 'POST') return new Response('ok');
   return paginaSimples('DAILY PREPPERS CANCELADO', 'Você não vai mais receber o Daily Preppers. Pode voltar quando quiser pela página Membros do site.');
 }
@@ -1237,9 +1266,10 @@ async function dailyConta(req, env, acao) {
   const u = await usuario(req, env), email = String(u.email || '').toLowerCase();
   if (!emailOk(email)) throw falha(400, 'Sua conta não tem e-mail.');
   const h = await hashEmail(email);
-  if (acao === 'cancelar') await db(env, 'DELETE', 'daily/inscritos/' + h);
-  const [ins, conf] = await Promise.all([db(env, 'GET', 'daily/inscritos/' + h), db(env, 'GET', 'daily/config')]);
-  return { inscrito: !!ins, ativo: !(conf && conf.ativo === false), email };
+  if (acao === 'cancelar') await sairDaily(env, email);
+  // membro logado recebe por padrão, a não ser que tenha cancelado
+  const [saiu, bloq, ins, m, conf] = await Promise.all(['daily/saiu/' + h, 'emails/bloqueados/' + h, 'daily/inscritos/' + h, 'members/' + u.uid, 'daily/config'].map(p => db(env, 'GET', p)));
+  return { inscrito: recebeDaily(h, { [h]: ins }, { [h]: saiu }, { [h]: bloq }, !!(m && m.emailMarketing === false)), ativo: !(conf && conf.ativo === false), email };
 }
 
 // ── montar e enviar ────────────────────────────────────────────────────────
@@ -1328,8 +1358,7 @@ async function rodarDaily(env, forcar) {
     if (noticias.length < 3) throw new Error('poucas notícias relevantes hoje (' + noticias.length + '): as fontes podem estar fora do ar');
     const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja()]);
     const html = htmlDaily(modelo, noticias, htmlLoja(loja)), assunto = assuntoDaily(noticias);
-    const ins = (await db(env, 'GET', 'daily/inscritos')) || {};
-    const alvos = Object.entries(ins).filter(([h, x]) => x && emailOk(x.email)).map(([h, x]) => ({ e: x.email, n: x.nome || '', h }));
+    const alvos = await alvosDaily(env);
     const livre = Math.max(0, limiteDia(env) - await contarDia(env, 0));
     let enviados = 0;
     for (let i = 0; i < alvos.length && enviados < livre; i += 90) {
