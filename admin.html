@@ -735,8 +735,30 @@ function dyCarregar(){
     dyAtivo = r.ativo; document.getElementById('dy-liga').textContent = r.ativo ? '⏸ PAUSAR' : '▶ LIGAR';
     var u = r.ultimo, l = (r.ativo ? '<span style="color:var(--green)">● Ligado</span>' : '<span style="color:var(--amber)">⏸ Pausado</span>') + ' · <b>' + r.inscritos + '</b> recebe' + (r.inscritos === 1 ? '' : 'm') + (r.membros != null ? ' <span style="color:var(--muted)">(' + r.membros + ' membro' + (r.membros === 1 ? '' : 's') + ' + ' + r.deFora + ' de fora do site · ' + r.cancelaram + ' cancelou' + (r.cancelaram === 1 ? '' : 'aram') + ')</span>' : '');
     if (u) l += '<br>Último: ' + new Date(u.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (u.erro ? ' · <span style="color:var(--red)">erro: ' + esc(u.erro) + '</span>' : ' · ' + (u.enviados || 0) + ' enviados');
+    if (u && u.vitrine != null) l += ' · vitrine com ' + u.vitrine + ' produto' + (u.vitrine === 1 ? '' : 's');
+    var lj = r.loja; l += '<br><span id="dy-loja">🏕️ Vitrine Outlanders: ' + (lj ? lj.produtos + ' produtos, atualizada em ' + new Date(lj.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (lj.valida ? '' : ' <span style="color:var(--amber)">(velha: abra o Admin para atualizar)</span>') : '<span style="color:var(--amber)">ainda sem produtos</span>') + '</span>';
     el.innerHTML = l;
+    dyLoja();
   }).catch(function(e){ el.innerHTML = '<span style="color:var(--amber)">⚠️ ' + esc(e.message) + (/inválido|não encontrado/.test(e.message) ? '. Cole o pagamentos/worker.js atualizado na Cloudflare.' : '') + '</span>'; });
+}
+// A loja bloqueia servidores, mas não o seu navegador: ao abrir o Admin, a lista de produtos
+// disponíveis vai para o Worker, que monta a vitrine do Daily com ela.
+function dyLoja(){
+  fetch('https://outlandersadventure.com/products.json?limit=250', { mode: 'cors', credentials: 'omit' }).then(function(r){ if (!r.ok) throw new Error('loja ' + r.status); return r.json(); }).then(function(d){
+    var lista = [];
+    (d.products || []).forEach(function(p){
+      var vs = (p.variants || []).filter(function(v){ return v.available && Number(v.price) > 0; }).sort(function(a, b){ return Number(a.price) - Number(b.price); });
+      var foto = p.images && p.images[0] && p.images[0].src;
+      if (!vs.length || !foto || !p.handle) return;
+      var v = vs[0];
+      lista.push({ h: p.handle, t: p.title, img: foto, preco: Number(v.price), de: Number(v.compare_at_price) || 0, varias: Number(vs[vs.length - 1].price) > Number(v.price) });
+    });
+    return alertaApi('/admin/email', { acao: 'loja-atualizar', lista: lista });
+  }).then(function(r){
+    var s = document.getElementById('dy-loja'); if (s) s.innerHTML = '🏕️ Vitrine Outlanders: <span style="color:var(--green)">' + r.produtos + ' produtos disponíveis, atualizada agora</span>';
+  }).catch(function(e){
+    var s = document.getElementById('dy-loja'); if (s) s.innerHTML += ' <span style="color:var(--amber)">· não consegui atualizar agora (' + esc(e.message) + ')</span>';
+  });
 }
 function dyPrevia(){
   var el = document.getElementById('dy-previa'); el.innerHTML = '▋ Buscando as notícias de agora...';

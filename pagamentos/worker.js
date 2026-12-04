@@ -61,7 +61,7 @@ const TOLERANCIA_DIAS = 3;   // dias de acesso além da próxima cobrança (atra
 
 const cfg = (env, k) => (env && env[k]) || PADRAO[k];
 // muda a cada atualização: aparece em GET / e no Admin, para conferir se a Cloudflare está com o código novo
-const VERSAO_WORKER = '2026-12-01.3';
+const VERSAO_WORKER = '2026-12-04.1';
 
 export default {
   async scheduled(evento, env, ctx) {
@@ -1002,8 +1002,8 @@ async function adminEmailAcao(req, env, u) {
     return r;
   }
   if (b.acao === 'daily-estado') {
-    const [conf, est, alvos, saiu] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/estado'), alvosDaily(env), db(env, 'GET', 'daily/saiu?shallow=true')]);
-    return { ativo: !(conf && conf.ativo === false), inscritos: alvos.length, membros: alvos.filter(a => a.membro).length, deFora: alvos.filter(a => !a.membro).length, cancelaram: Object.keys(saiu || {}).length, ultimo: est || null };
+    const [conf, est, alvos, saiu, loja] = await Promise.all([db(env, 'GET', 'daily/config'), db(env, 'GET', 'daily/estado'), alvosDaily(env), db(env, 'GET', 'daily/saiu?shallow=true'), db(env, 'GET', 'daily/loja')]);
+    return { loja: loja ? { produtos: (loja.lista || []).length, ts: loja.ts, fonte: loja.fonte, valida: Date.now() - loja.ts < LOJA_VALIDADE } : null, ativo: !(conf && conf.ativo === false), inscritos: alvos.length, membros: alvos.filter(a => a.membro).length, deFora: alvos.filter(a => !a.membro).length, cancelaram: Object.keys(saiu || {}).length, ultimo: est || null };
   }
   if (b.acao === 'daily-previa') {
     const n = await noticiasDoDia(env);
@@ -1012,9 +1012,15 @@ async function adminEmailAcao(req, env, u) {
   if (b.acao === 'daily-teste') {
     const n = await noticiasDoDia(env);
     if (!n.length) throw falha(503, 'Não encontrei notícias agora: as fontes podem estar fora do ar.');
-    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja()]);
+    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja(env)]);
     await brevoEnviar(env, 'daily', [{ e: u.email, n: b.nome || 'Julio', h: 'teste' }], 'teste', { html: htmlDaily(modelo, n, htmlLoja(loja)), assunto: assuntoDaily(n) });
     return { ok: true, para: u.email };
+  }
+  if (b.acao === 'loja-atualizar') {
+    const lista = limparProdutosLoja(b.lista);
+    if (lista.length < 2) throw falha(400, 'Lista de produtos da loja vazia ou inválida.');
+    await db(env, 'PUT', 'daily/loja', { ts: Date.now(), fonte: 'admin', lista });
+    return { ok: true, produtos: lista.length };
   }
   if (b.acao === 'daily-ativar') { await db(env, 'PUT', 'daily/config', { ativo: b.ativo !== false }); return { ok: true, ativo: b.ativo !== false }; }
   const modelo = String(b.modelo || '');
@@ -1281,21 +1287,43 @@ async function noticiasDoDia(env) {
 const escHtml = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Vitrine da loja Outlanders no Daily (igual à do site): produtos publicados, disponíveis e com foto, sorteados
 const LOJA_OUTLANDERS = 'https://outlandersadventure.com';
-async function produtosLoja(qtd = 4) {
+// A loja (Shopify) bloqueia acesso de servidores ("Verifying your connection"). Por isso:
+//  1) tenta direto; 2) se falhar, usa a última lista salva em daily/loja, que o navegador do admin
+//     atualiza sozinho ao abrir o Admin (o navegador passa na verificação da loja).
+const LOJA_VALIDADE = 10 * 864e5;
+function limparProdutosLoja(lista) {
+  const out = [];
+  for (const p of (Array.isArray(lista) ? lista : []).slice(0, 250)) {
+    if (!p || typeof p !== 'object') continue;
+    const h = String(p.h || ''), t = String(p.t || '').slice(0, 150), img = String(p.img || ''), preco = Number(p.preco), de = Number(p.de) || 0;
+    if (!/^[a-z0-9][a-z0-9_-]{0,150}$/.test(h) || !t.trim() || !(preco > 0 && preco < 1e5) || !(de >= 0 && de < 1e5)) continue;
+    if (!/^https:\/\/(cdn\.shopify\.com|outlandersadventure\.com\/cdn)\/[^\s"'<>]+$/.test(img)) continue;
+    out.push({ h, t, img, preco, de: de > preco ? de : 0, varias: !!p.varias });
+  }
+  return out;
+}
+async function produtosLoja(env, qtd = 4) {
+  let lista = [];
   try {
     const r = await fetch(LOJA_OUTLANDERS + '/products.json?limit=250', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PreppersBR-Daily/1.0)' }, cf: { cacheTtl: 1800 } });
-    if (!r.ok) return [];
-    const lista = [];
-    for (const p of ((await r.json()).products || [])) {
-      const vs = (p.variants || []).filter(v => v.available && Number(v.price) > 0).sort((a, b) => Number(a.price) - Number(b.price));
-      const foto = p.images && p.images[0] && p.images[0].src;
-      if (!vs.length || !foto || !p.handle || !/^https:\/\//.test(foto)) continue;
-      const v = vs[0];
-      lista.push({ h: p.handle, t: String(p.title || ''), img: foto, preco: Number(v.price), de: Number(v.compare_at_price) > Number(v.price) ? Number(v.compare_at_price) : 0, varias: Number(vs[vs.length - 1].price) > Number(v.price) });
+    if (r.ok && /json/.test(r.headers.get('content-type') || '')) {
+      for (const p of ((await r.json()).products || [])) {
+        const vs = (p.variants || []).filter(v => v.available && Number(v.price) > 0).sort((a, b) => Number(a.price) - Number(b.price));
+        const foto = p.images && p.images[0] && p.images[0].src;
+        if (!vs.length || !foto || !p.handle) continue;
+        const v = vs[0];
+        lista.push({ h: p.handle, t: String(p.title || ''), img: foto, preco: Number(v.price), de: Number(v.compare_at_price) || 0, varias: Number(vs[vs.length - 1].price) > Number(v.price) });
+      }
+      lista = limparProdutosLoja(lista);
+      if (lista.length) await db(env, 'PUT', 'daily/loja', { ts: Date.now(), fonte: 'worker', lista });
     }
-    for (let i = lista.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lista[i], lista[j]] = [lista[j], lista[i]]; }
-    return lista.slice(0, qtd);
-  } catch (e) { console.error('loja', e.message); return []; }
+  } catch (e) { console.error('loja', e.message); }
+  if (!lista.length) {
+    const salvo = await db(env, 'GET', 'daily/loja').catch(() => null);
+    if (salvo && Date.now() - salvo.ts < LOJA_VALIDADE) lista = limparProdutosLoja(salvo.lista);
+  }
+  for (let i = lista.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lista[i], lista[j]] = [lista[j], lista[i]]; }
+  return lista.slice(0, qtd);
 }
 const realBR = v => 'R$&nbsp;' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 function htmlLoja(produtos) {
@@ -1356,7 +1384,7 @@ async function rodarDaily(env, forcar) {
   try {
     const noticias = await noticiasDoDia(env);
     if (noticias.length < 3) throw new Error('poucas notícias relevantes hoje (' + noticias.length + '): as fontes podem estar fora do ar');
-    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja()]);
+    const [modelo, loja] = await Promise.all([modeloHtml(env, 'daily'), produtosLoja(env)]);
     const html = htmlDaily(modelo, noticias, htmlLoja(loja)), assunto = assuntoDaily(noticias);
     const alvos = await alvosDaily(env);
     const livre = Math.max(0, limiteDia(env) - await contarDia(env, 0));
@@ -1367,7 +1395,7 @@ async function rodarDaily(env, forcar) {
       enviados += parte.length;
     }
     if (enviados) await contarDia(env, enviados);
-    Object.assign(estado, { enviados, inscritos: alvos.length, assunto, noticias: noticias.map(n => ({ titulo: n.titulo, fonte: n.fonte, link: n.link })) });
+    Object.assign(estado, { enviados, inscritos: alvos.length, vitrine: loja.length, assunto, noticias: noticias.map(n => ({ titulo: n.titulo, fonte: n.fonte, link: n.link })) });
     await db(env, 'PUT', 'daily/enviado/' + hoje, estado);
   } catch (e) { estado.erro = e.publico || e.message; console.error('daily', e.message); }
   await db(env, 'PUT', 'daily/estado', estado);
