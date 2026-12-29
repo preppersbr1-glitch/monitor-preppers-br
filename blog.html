@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blog — PREPPERS BR</title>
+<meta name="description" content="Os 5 alertas do dia para quem se prepara: clima extremo, energia, água, conflitos e ataques digitais.">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#050a08;--bg2:#080f0c;--bg3:#0d1a14;--green:#00ff88;--green2:#00cc6a;--green3:#004422;--amber:#ffb300;--red:#ff3333;--blue:#00aaff;--text:#c8fce8;--muted:#4a7a60;--border:#1a3d2a;--card:#0a1610}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;overflow-x:hidden;min-height:100vh}
+body::before{content:'';position:fixed;top:0;left:0;right:0;bottom:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,255,136,0.015) 2px,rgba(0,255,136,0.015) 4px);pointer-events:none;z-index:9999}
+body::after{content:'';position:fixed;top:0;left:0;right:0;bottom:0;background-image:linear-gradient(rgba(0,255,136,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,136,0.03) 1px,transparent 1px);background-size:40px 40px;pointer-events:none;z-index:0}
+header{position:sticky;top:0;z-index:100;background:rgba(5,10,8,0.95);border-bottom:1px solid var(--border);backdrop-filter:blur(10px);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{display:flex;align-items:center;gap:12px}.logo-icon{width:36px;height:36px;background:var(--green3);border:1px solid var(--green2);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:19px}
+.logo-text{font-family:'Orbitron',sans-serif;font-size:16px;font-weight:900;letter-spacing:3px;color:var(--green);text-shadow:0 0 20px rgba(0,255,136,0.5)}
+.logo-sub{font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--muted);letter-spacing:4px;margin-top:1px}
+.header-status{display:flex;align-items:center;gap:20px}
+.status-pill{display:flex;align-items:center;gap:6px;font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+nav{display:flex;align-items:center;gap:4px}
+nav a{font-family:'Rajdhani',sans-serif;font-size:15px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);text-decoration:none;padding:6px 14px;border:1px solid transparent;border-radius:3px;transition:all 0.2s}
+nav a:hover,nav a.active{color:var(--green);border-color:var(--green3);background:rgba(0,255,136,0.05)}
+.clock{font-family:'Share Tech Mono',monospace;font-size:14px;color:var(--green2);letter-spacing:2px}
+main{position:relative;z-index:1;padding:20px 24px;max-width:1400px;margin:0 auto}
+.page-title{font-family:'Orbitron',sans-serif;font-size:23px;font-weight:900;letter-spacing:4px;color:var(--green);margin-bottom:6px;text-shadow:0 0 30px rgba(0,255,136,0.3)}
+.page-subtitle{font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted);letter-spacing:3px;margin-bottom:20px}
+.card-badge{font-family:'Share Tech Mono',monospace;font-size:11px;padding:2px 8px;border-radius:2px;letter-spacing:1px}
+.badge-ok{background:rgba(0,255,136,0.1);color:var(--green2);border:1px solid rgba(0,255,136,0.2)}
+.badge-warn{background:rgba(255,179,0,0.1);color:var(--amber);border:1px solid rgba(255,179,0,0.3)}
+.loading{padding:30px;text-align:center;font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted);animation:blink 1.5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
+footer{position:relative;z-index:1;border-top:1px solid var(--border);padding:20px 24px;margin-top:40px;text-align:center}
+footer p{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:2px}
+
+/* ── BLOG ── */
+.blog-barra{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 14px}
+.blog-barra h2{font-family:'Orbitron',sans-serif;font-size:12px;font-weight:700;letter-spacing:3px;color:var(--green);display:flex;align-items:center;gap:8px}
+.blog-barra h2::before{content:'▮';color:var(--green2);font-size:10px}
+.blog-busca{flex:1 1 260px;max-width:420px;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:14px;padding:9px 12px;border-radius:4px;letter-spacing:.5px}
+.blog-busca:focus{outline:none;border-color:var(--green2);box-shadow:0 0 0 3px rgba(0,255,136,.08)}
+.destaque{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);background:var(--card);border:1px solid var(--border);border-left:3px solid var(--green);border-radius:6px;overflow:hidden;margin-bottom:22px;text-decoration:none;color:inherit;transition:border-color .2s,box-shadow .2s}
+.destaque:hover{border-color:var(--green2);box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 22px rgba(0,255,136,.1)}
+.destaque .capa{min-height:260px}
+.destaque .corpo{padding:22px 24px;display:flex;flex-direction:column;gap:10px;justify-content:center}
+.destaque .tag{align-self:flex-start;font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:2px;color:#03170c;background:var(--green);padding:3px 9px;border-radius:2px;font-weight:700}
+.destaque h3{font-size:27px;line-height:1.15;font-weight:700;color:#e8fff4}
+.destaque p{font-size:17px;line-height:1.45;color:#9fd3b8}
+.capa{position:relative;background:radial-gradient(circle at 30% 25%,rgba(0,255,136,.18),rgba(0,255,136,.02)),#08130d;display:flex;align-items:center;justify-content:center;font-size:42px;overflow:hidden}
+.capa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.selo{display:flex;flex-direction:column;align-items:center;line-height:1;font-family:'Orbitron',sans-serif;color:var(--green);text-shadow:0 0 24px rgba(0,255,136,.35)}
+.selo b{font-size:54px;font-weight:900}.selo i{font-style:normal;font-size:18px;font-weight:700;letter-spacing:6px;margin-top:6px;color:#9fd3b8}
+.selo small{margin-top:12px;font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:3px;color:var(--amber)}
+.destaque .selo b{font-size:84px}.destaque .selo i{font-size:24px}
+.data{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:1.5px;color:var(--green2)}
+.ler{align-self:flex-start;margin-top:4px;font-family:'Share Tech Mono',monospace;font-size:13px;letter-spacing:1.5px;color:var(--green);border:1px solid var(--green2);padding:7px 14px;border-radius:3px;background:rgba(0,255,136,.06)}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.post{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:6px;overflow:hidden;text-decoration:none;color:inherit;transition:transform .15s,border-color .2s,box-shadow .2s}
+.post:hover{transform:translateY(-2px);border-color:var(--green2);box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 16px rgba(0,255,136,.1)}
+.post .capa{aspect-ratio:16/9}
+.post .corpo{padding:14px 16px 16px;display:flex;flex-direction:column;gap:7px;flex:1}
+.post h3{font-size:18px;line-height:1.25;font-weight:700;color:#e8fff4}
+.post p{font-size:15px;line-height:1.4;color:#8fc4a9;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.post .ler{margin-top:auto;font-size:12px;padding:5px 10px}
+.vazio{padding:30px;text-align:center;font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted);border:1px dashed var(--border);border-radius:6px}
+.blog-fonte{margin-top:18px;font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:1px;text-align:center}
+.blog-fonte a{color:var(--green2)}
+@media(max-width:900px){header{flex-wrap:wrap;height:auto;padding:10px 16px;gap:10px}nav{flex-wrap:wrap}main{padding:16px}
+  .destaque{grid-template-columns:1fr}.destaque .capa{min-height:0;aspect-ratio:16/9}.destaque .corpo{padding:16px 18px 18px}.destaque h3{font-size:22px}.destaque p{font-size:16px}}
+</style>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PREPPERS BR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="ajustes.css">
+<script src="anuncio-guia.js" defer></script>
+<script src="loja-anuncios.js" defer></script>
+<script src="daily.js" defer></script>
+<script src="menu.js" defer></script>
+<script src="instalar.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="logo"><div class="logo-icon">🛡️</div><div><div class="logo-text">MONITOR PREPPERS BR</div><div class="logo-sub">SISTEMA DE MONITORAMENTO GLOBAL</div></div></div>
+  <nav>
+    <a href="index.html">MONITOR</a>
+    <a href="blog.html" class="active">BLOG</a>
+    <a href="defesa-civil.html">DEFESA CIVIL</a>
+    <a href="solar.html">SOLAR</a>
+    <a href="monitor-global.html">GLOBAL</a><a href="comunidade.html">COMUNIDADE</a>
+    <a href="cursos.html">CURSOS</a><a href="guia.html">GUIA</a><a href="jogo/" style="color:#ffb300;white-space:nowrap">▶ JOGO</a>
+    <a href="membros.html">MEMBROS</a><a href="mentoria.html" style="white-space:nowrap">🎖️ MENTORIA</a>
+    <a href="dispositivo.html">DISPOSITIVO</a>
+  </nav>
+  <div class="header-status"><div class="status-pill"><span class="dot"></span> ONLINE</div><div class="clock" id="clock">--:--:--</div></div>
+</header>
+<main>
+
+<div class="page-title">📰 BLOG PREPPERS BR</div>
+<div class="page-subtitle">OS 5 ALERTAS DO DIA PARA QUEM SE PREPARA</div>
+
+<div id="destaque"><div class="loading">▋ CARREGANDO OS POSTS DO BLOG...</div></div>
+
+<div id="daily-box"></div>
+
+<div class="blog-barra">
+  <h2>POSTS ANTERIORES</h2>
+  <input class="blog-busca" id="busca" type="search" placeholder="Buscar nos posts (ex.: Ormuz, apagão, chuva)" aria-label="Buscar nos posts">
+  <span class="card-badge badge-ok" id="blog-badge">—</span>
+</div>
+<div class="grade" id="grade"></div>
+<div class="blog-fonte" id="blog-fonte"></div>
+
+</main>
+<footer>
+  <p>PREPPERS BR MONITOR v2.0 — SISTEMA DE MONITORAMENTO E PREPARAÇÃO</p>
+  <p style="margin-top:6px;opacity:0.5">DADOS EM TEMPO REAL • ATUALIZAÇÃO CONTÍNUA</p>
+</footer>
+<script>
+function updateClock(){document.getElementById('clock').textContent=new Date().toLocaleTimeString('pt-BR')+' BRT'}
+setInterval(updateClock,1000);updateClock();
+
+// Posts do blog (Wix). Fonte principal: blog.json, gerado a cada hora pelo GitHub Actions
+// (.github/workflows/blog-data.yml) e publicado no branch blog-data. Se ele faltar, lê o feed via rss2json.
+var BLOG_JSON='https://raw.githubusercontent.com/preppersbr1-glitch/monitor-preppers-br/blog-data/blog.json';
+var BLOG_FEED='https://preppersbr.wixsite.com/preppersbr-blog/blog-feed.xml';
+var BLOG_URL='https://preppersbr.wixsite.com/preppersbr-blog';
+var POSTS=[];
+
+function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function urlOk(u){return /^https:\/\//.test(u||'')?u:''}
+function semTags(t){var d=document.createElement('div');d.innerHTML=String(t||'');return (d.textContent||'').replace(/\s+/g,' ').trim()}
+function fmtData(iso,longo){
+  var d=new Date(iso);if(isNaN(d))return '';
+  return d.toLocaleDateString('pt-BR',longo?{weekday:'long',day:'2-digit',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'}:{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Sao_Paulo'}).toUpperCase();
+}
+// Sem capa no post: um selo com a data (dia e mês) no lugar da imagem
+function capaHtml(p){
+  var img=urlOk(p.imagem),d=new Date(p.data),selo='📰';
+  if(!isNaN(d)){
+    var dia=d.toLocaleDateString('pt-BR',{day:'2-digit',timeZone:'America/Sao_Paulo'});
+    var mes=d.toLocaleDateString('pt-BR',{month:'short',timeZone:'America/Sao_Paulo'}).replace('.','').toUpperCase();
+    selo='<span class="selo"><b>'+dia+'</b><i>'+esc(mes)+'</i><small>⚠ ALERTAS</small></span>';
+  }
+  return '<div class="capa" aria-hidden="true">'+selo+(img?'<img src="'+esc(img)+'" alt="" loading="lazy" onerror="this.remove()">':'')+'</div>';
+}
+
+async function carregarJson(){
+  var r=await fetch(BLOG_JSON+'?h='+Math.floor(Date.now()/600000),{signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  var d=await r.json();
+  if(!d||!d.posts||!d.posts.length)throw new Error('sem posts');
+  return {posts:d.posts,atualizado:d.atualizado};
+}
+async function carregarFeed(){
+  var r=await fetch('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(BLOG_FEED),{signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  var d=await r.json();
+  if(d.status!=='ok'||!d.items||!d.items.length)throw new Error('feed vazio');
+  return {posts:d.items.map(function(i){
+    return {titulo:semTags(i.title),resumo:semTags(i.description).slice(0,600),link:i.link||'',
+      data:(function(){var d=new Date((i.pubDate||'').replace(' ','T')+'Z');return isNaN(d)?'':d.toISOString()})(),imagem:i.thumbnail||(i.enclosure&&i.enclosure.link)||''};
+  }),atualizado:null};
+}
+
+function renderDestaque(p){
+  var el=document.getElementById('destaque');
+  if(!p){el.innerHTML='';return}
+  var link=urlOk(p.link)||BLOG_URL;
+  el.innerHTML='<a class="destaque" href="'+esc(link)+'" target="_blank" rel="noopener">'+capaHtml(p)+
+    '<div class="corpo"><span class="tag">● ÚLTIMO POST</span><span class="data">'+esc(fmtData(p.data,true))+'</span>'+
+    '<h3>'+esc(p.titulo)+'</h3>'+(p.resumo?'<p>'+esc(p.resumo)+'</p>':'')+
+    '<span class="ler">LER O POST COMPLETO →</span></div></a>';
+}
+function renderGrade(){
+  var q=(document.getElementById('busca').value||'').trim().toLowerCase();
+  var lista=POSTS.slice(1);
+  if(q)lista=POSTS.filter(function(p){return (p.titulo+' '+p.resumo).toLowerCase().indexOf(q)>=0});
+  var g=document.getElementById('grade');
+  if(!lista.length){g.innerHTML='<div class="vazio" style="grid-column:1/-1">'+(q?'Nenhum post fala de “'+esc(q)+'”.':'Ainda não há posts anteriores.')+'</div>';return}
+  g.innerHTML=lista.map(function(p){
+    return '<a class="post" href="'+esc(urlOk(p.link)||BLOG_URL)+'" target="_blank" rel="noopener">'+capaHtml(p)+
+      '<div class="corpo"><span class="data">'+esc(fmtData(p.data))+'</span><h3>'+esc(p.titulo)+'</h3>'+
+      (p.resumo?'<p>'+esc(p.resumo)+'</p>':'')+'<span class="ler">LER →</span></div></a>';
+  }).join('');
+}
+
+async function carregarBlog(){
+  var badge=document.getElementById('blog-badge'),res=null;
+  try{res=await carregarJson()}catch(e){console.warn('blog.json',e)}
+  if(!res){try{res=await carregarFeed()}catch(e){console.warn('feed do blog',e)}}
+  if(!res){
+    document.getElementById('destaque').innerHTML='<div class="vazio">Não foi possível carregar os posts agora. <a href="'+BLOG_URL+'" target="_blank" rel="noopener" style="color:var(--green2)">Abrir o blog</a></div>';
+    badge.textContent='INDISPONÍVEL';badge.className='card-badge badge-warn';return;
+  }
+  POSTS=res.posts.filter(function(p){return p&&p.titulo}).sort(function(a,b){return String(b.data).localeCompare(String(a.data))});
+  renderDestaque(POSTS[0]);renderGrade();
+  badge.textContent=POSTS.length+' POSTS';
+  document.getElementById('blog-fonte').innerHTML='Posts do <a href="'+BLOG_URL+'" target="_blank" rel="noopener">blog Preppers BR</a>'+
+    (res.atualizado?' · lista atualizada em '+esc(new Date(res.atualizado).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'})):'');
+}
+document.getElementById('busca').addEventListener('input',renderGrade);
+carregarBlog();
+</script>
+</body>
+</html>

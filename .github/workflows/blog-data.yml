@@ -1,0 +1,54 @@
+name: Posts do Blog
+
+# Gera blog.json (posts do blog Preppers BR no Wix) e publica no branch `blog-data`,
+# lido pela página blog.html via raw.githubusercontent.com.
+# Branch separado do `data` (Monitor Global), que é sobrescrito a cada execução.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/fetch_blog.py
+      - .github/workflows/blog-data.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: blog-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ler o feed do blog
+        run: |
+          mkdir -p out
+          python3 scripts/fetch_blog.py out/blog.json
+          python3 -c "import json; d=json.load(open('out/blog.json')); print(len(d['posts']), 'posts'); [print(p['data'], p['titulo'][:90], '| capa' if p['imagem'] else '') for p in d['posts'][:5]]"
+
+      # num pull request só testa a leitura (e guarda o resultado para conferir), sem publicar
+      - name: Guardar resultado do teste
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: blog-json
+          path: out/blog.json
+          retention-days: 3
+
+      - name: Publicar no branch blog-data
+        if: github.event_name != 'pull_request'
+        working-directory: out
+        run: |
+          git init -q -b blog-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add blog.json
+          git commit -q -m "Posts de $(date -u +'%Y-%m-%d %H:%M UTC')"
+          # um único commit, sobrescrito a cada execução: o branch não acumula histórico
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" blog-data

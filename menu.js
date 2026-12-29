@@ -10,6 +10,7 @@
   // nivel: publico · sentinela (conta grátis) · operador · comando — só para mostrar o selo; quem bloqueia é o nivel.js
   var ABAS = [
     { href: 'index.html', id: 'index', ic: '📡', t: 'Monitor', d: 'Alertas e ameaças em tempo real', nivel: 'publico' },
+    { href: 'blog.html', id: 'blog', ic: '📰', t: 'Blog', d: 'Os 5 alertas do dia', nivel: 'publico' },
     { href: 'defesa-civil.html', id: 'defesa-civil', c: 'D. Civil', ic: '🚨', t: 'Defesa Civil', d: 'Avisos oficiais por região', nivel: 'sentinela' },
     { href: 'solar.html', id: 'solar', ic: '☀️', t: 'Solar', d: 'Tempestades solares e clima espacial', nivel: 'sentinela' },
     { href: 'monitor-global.html', id: 'monitor-global', c: 'Global', ic: '🌍', t: 'Global', d: 'Mapa de ameaças e mercados', nivel: 'operador' },
