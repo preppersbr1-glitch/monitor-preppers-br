@@ -50,6 +50,10 @@ footer p{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--mute
 .destaque p{font-size:17px;line-height:1.45;color:#9fd3b8}
 .capa{position:relative;background:radial-gradient(circle at 30% 25%,rgba(0,255,136,.18),rgba(0,255,136,.02)),#08130d;display:flex;align-items:center;justify-content:center;font-size:42px;overflow:hidden}
 .capa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.selo{display:flex;flex-direction:column;align-items:center;line-height:1;font-family:'Orbitron',sans-serif;color:var(--green);text-shadow:0 0 24px rgba(0,255,136,.35)}
+.selo b{font-size:54px;font-weight:900}.selo i{font-style:normal;font-size:18px;font-weight:700;letter-spacing:6px;margin-top:6px;color:#9fd3b8}
+.selo small{margin-top:12px;font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:3px;color:var(--amber)}
+.destaque .selo b{font-size:84px}.destaque .selo i{font-size:24px}
 .data{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:1.5px;color:var(--green2)}
 .ler{align-self:flex-start;margin-top:4px;font-family:'Share Tech Mono',monospace;font-size:13px;letter-spacing:1.5px;color:var(--green);border:1px solid var(--green2);padding:7px 14px;border-radius:3px;background:rgba(0,255,136,.06)}
 .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
@@ -137,9 +141,15 @@ function fmtData(iso,longo){
   var d=new Date(iso);if(isNaN(d))return '';
   return d.toLocaleDateString('pt-BR',longo?{weekday:'long',day:'2-digit',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'}:{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Sao_Paulo'}).toUpperCase();
 }
+// Sem capa no post: um selo com a data (dia e mês) no lugar da imagem
 function capaHtml(p){
-  var img=urlOk(p.imagem);
-  return '<div class="capa" aria-hidden="true">📰'+(img?'<img src="'+esc(img)+'" alt="" loading="lazy" onerror="this.remove()">':'')+'</div>';
+  var img=urlOk(p.imagem),d=new Date(p.data),selo='📰';
+  if(!isNaN(d)){
+    var dia=d.toLocaleDateString('pt-BR',{day:'2-digit',timeZone:'America/Sao_Paulo'});
+    var mes=d.toLocaleDateString('pt-BR',{month:'short',timeZone:'America/Sao_Paulo'}).replace('.','').toUpperCase();
+    selo='<span class="selo"><b>'+dia+'</b><i>'+esc(mes)+'</i><small>⚠ ALERTAS</small></span>';
+  }
+  return '<div class="capa" aria-hidden="true">'+selo+(img?'<img src="'+esc(img)+'" alt="" loading="lazy" onerror="this.remove()">':'')+'</div>';
 }
 
 async function carregarJson(){
