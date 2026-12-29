@@ -16,7 +16,7 @@
     { href: 'monitor-global.html', id: 'monitor-global', c: 'Global', ic: '🌍', t: 'Global', d: 'Mapa de ameaças e mercados', nivel: 'operador' },
     { href: 'comunidade.html', id: 'comunidade', c: 'Comunid.', ic: '💬', t: 'Comunidade', d: 'Fórum e bate-papo ao vivo', nivel: 'sentinela' },
     { href: 'cursos.html', id: 'cursos', ic: '🎓', t: 'Cursos', d: 'Treinamentos de sobrevivência', nivel: 'sentinela' },
-    { href: 'guia.html', id: 'guia', ic: '📕', t: 'Guia', d: 'Guia Definitivo de Preparação', nivel: 'publico', cor: 'ambar' },
+    { href: 'ebook.html', id: 'ebook', ic: '📚', t: 'E-book', d: 'Os guias Preppers BR em PDF', nivel: 'publico', cor: 'ambar' },
     { href: 'dispositivo.html', id: 'dispositivo', c: 'Rádio', ic: '📻', t: 'Dispositivo', d: 'Rádio LoRa: mensagens sem internet', nivel: 'sentinela' },
     { href: 'jogo/', id: 'jogo', ic: '🎮', t: 'Jogo', d: 'Zona Morta: RPG de sobrevivência', nivel: 'sentinela' },
     { href: 'mentoria.html', id: 'mentoria', c: 'Mentor', ic: '🎖️', t: 'Mentoria', d: 'Fale direto com o fundador', nivel: 'comando', cor: 'ambar' },
@@ -29,6 +29,7 @@
   var atual = (arq[arq.length - 1] || 'index.html').replace(/\.html$/, '');
   if (/^curso-/.test(atual)) atual = 'cursos';
   if (atual === 'radio') atual = 'dispositivo';
+  if (atual === 'guia' || atual === 'familia-pronta') atual = 'ebook';
   if (/^jogo/.test(arq[arq.length - 2] || '') || /^jogo/.test(atual)) atual = 'jogo';
 
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }

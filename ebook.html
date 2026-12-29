@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>E-books — PREPPERS BR</title>
+<meta name="description" content="Os guias de preparação do Preppers BR, por Júlio Manna: o Guia Definitivo de Preparação e o Família Pronta.">
+<meta property="og:title" content="E-books — Preppers BR">
+<meta property="og:description" content="Dois guias práticos para proteger sua família, por Júlio Manna.">
+<meta property="og:image" content="https://preppersbr.com/img/guia/og-guia.jpg">
+<meta property="og:url" content="https://preppersbr.com/ebook.html">
+<meta property="og:site_name" content="Preppers BR">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:type" content="website">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#050a08;--bg2:#080f0c;--bg3:#0d1a14;--green:#00ff88;--green2:#00cc6a;--green3:#004422;--amber:#ffb300;--red:#ff3333;--blue:#00aaff;--text:#c8fce8;--muted:#4a7a60;--border:#1a3d2a;--card:#0a1610;--fam:#ee7430;--fam2:#ffb27a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;overflow-x:hidden;min-height:100vh}
+body::before{content:'';position:fixed;top:0;left:0;right:0;bottom:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,255,136,0.015) 2px,rgba(0,255,136,0.015) 4px);pointer-events:none;z-index:9999}
+body::after{content:'';position:fixed;top:0;left:0;right:0;bottom:0;background-image:linear-gradient(rgba(0,255,136,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,136,0.03) 1px,transparent 1px);background-size:40px 40px;pointer-events:none;z-index:0}
+header{position:sticky;top:0;z-index:100;background:rgba(5,10,8,0.95);border-bottom:1px solid var(--border);backdrop-filter:blur(10px);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{display:flex;align-items:center;gap:12px}.logo-icon{width:36px;height:36px;background:var(--green3);border:1px solid var(--green2);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:19px}
+.logo-text{font-family:'Orbitron',sans-serif;font-size:16px;font-weight:900;letter-spacing:3px;color:var(--green);text-shadow:0 0 20px rgba(0,255,136,0.5)}
+.logo-sub{font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--muted);letter-spacing:4px;margin-top:1px}
+.header-status{display:flex;align-items:center;gap:20px}
+.status-pill{display:flex;align-items:center;gap:6px;font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+nav{display:flex;align-items:center;gap:4px}
+nav a{font-family:'Rajdhani',sans-serif;font-size:15px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);text-decoration:none;padding:6px 14px;border:1px solid transparent;border-radius:3px;transition:all 0.2s}
+nav a:hover,nav a.active{color:var(--green);border-color:var(--green3);background:rgba(0,255,136,0.05)}
+.clock{font-family:'Share Tech Mono',monospace;font-size:14px;color:var(--green2);letter-spacing:2px}
+main{position:relative;z-index:1;padding:20px 24px;max-width:1400px;margin:0 auto}
+.page-title{font-family:'Orbitron',sans-serif;font-size:23px;font-weight:900;letter-spacing:4px;color:var(--green);margin-bottom:6px;text-shadow:0 0 30px rgba(0,255,136,0.3)}
+.page-subtitle{font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--muted);letter-spacing:3px;margin-bottom:20px}
+footer{position:relative;z-index:1;border-top:1px solid var(--border);padding:20px 24px;margin-top:40px;text-align:center}
+footer p{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:2px}
+
+/* ── E-BOOKS: duas metades ── */
+.duo{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:10px;overflow:hidden;min-height:calc(100vh - 260px)}
+.lado{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:36px 32px 40px;text-align:center;text-decoration:none;color:inherit;overflow:hidden;isolation:isolate}
+.lado::before{content:'';position:absolute;inset:0;z-index:-1;transition:opacity .3s}
+.lado.guia{background:#07110c}
+.lado.guia::before{background:radial-gradient(circle at 50% 30%,rgba(255,179,0,.16),transparent 62%),radial-gradient(circle at 50% 100%,rgba(0,255,136,.08),transparent 60%)}
+.lado.fam{background:#120c09;border-left:1px solid var(--border)}
+.lado.fam::before{background:radial-gradient(circle at 50% 30%,rgba(238,116,48,.2),transparent 62%),radial-gradient(circle at 50% 100%,rgba(255,178,122,.08),transparent 60%)}
+.tag{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:3px;padding:4px 10px;border-radius:2px}
+.guia .tag{color:var(--amber);border:1px solid rgba(255,179,0,.4)}
+.fam .tag{color:var(--fam2);border:1px solid rgba(238,116,48,.45)}
+.capa{width:min(250px,62%);aspect-ratio:910/1287;border-radius:4px;overflow:hidden;box-shadow:0 22px 50px rgba(0,0,0,.6);transform:rotate(-2deg);transition:transform .3s}
+.fam .capa{aspect-ratio:520/733;transform:rotate(2deg)}
+.capa img{display:block;width:100%;height:100%;object-fit:cover}
+.lado:hover .capa{transform:rotate(0) translateY(-6px) scale(1.02)}
+.guia .capa{border:1px solid rgba(255,179,0,.35)}
+.fam .capa{border:1px solid rgba(238,116,48,.35)}
+.lado h2{font-family:'Orbitron',sans-serif;font-size:clamp(20px,2.2vw,28px);font-weight:900;letter-spacing:2px;line-height:1.15;color:#e8fff4;margin-top:6px}
+.guia h2 span{color:var(--amber)}
+.fam h2 span{color:var(--fam)}
+.frase{font-size:19px;line-height:1.4;color:#a8d4bd;max-width:36ch}
+.fam .frase{color:#e7c9b4}
+.fatos{font-family:'Share Tech Mono',monospace;font-size:13px;letter-spacing:2px;color:var(--muted)}
+.fam .fatos{color:#9c7a64}
+.botao{margin-top:6px;display:inline-flex;align-items:center;gap:8px;padding:14px 26px;border-radius:6px;font-family:'Orbitron',sans-serif;font-size:13px;font-weight:700;letter-spacing:2px;transition:box-shadow .2s,filter .2s}
+.guia .botao{background:linear-gradient(180deg,#ffcf4d,#f0a000);color:#1d1300;box-shadow:0 0 22px rgba(255,179,0,.25)}
+.fam .botao{background:var(--fam);color:#fff;box-shadow:0 0 22px rgba(238,116,48,.3)}
+.lado:hover .botao{filter:brightness(1.08)}
+.guia:hover .botao{box-shadow:0 0 30px rgba(255,179,0,.45)}
+.fam:hover .botao{box-shadow:0 0 30px rgba(238,116,48,.5)}
+.lado:focus-visible{outline:3px solid var(--green);outline-offset:-3px}
+.autor{margin-top:16px;text-align:center;font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:2px;color:var(--muted)}
+.autor b{color:var(--text);font-weight:400}
+@media(max-width:900px){header{flex-wrap:wrap;height:auto;padding:10px 16px;gap:10px}nav{flex-wrap:wrap}main{padding:16px}
+  .duo{grid-template-columns:1fr;min-height:0}.lado{padding:30px 20px 34px}.lado.fam{border-left:0;border-top:1px solid var(--border)}
+  .capa{width:min(200px,56%)}.frase{font-size:17px}}
+</style>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PREPPERS BR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="ajustes.css">
+<script src="menu.js" defer></script>
+<script src="instalar.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="logo"><div class="logo-icon">🛡️</div><div><div class="logo-text">MONITOR PREPPERS BR</div><div class="logo-sub">SISTEMA DE MONITORAMENTO GLOBAL</div></div></div>
+  <nav>
+    <a href="index.html">MONITOR</a>
+    <a href="blog.html">BLOG</a>
+    <a href="defesa-civil.html">DEFESA CIVIL</a>
+    <a href="solar.html">SOLAR</a>
+    <a href="monitor-global.html">GLOBAL</a><a href="comunidade.html">COMUNIDADE</a>
+    <a href="cursos.html">CURSOS</a><a href="ebook.html" class="active">E-BOOK</a><a href="jogo/" style="color:#ffb300;white-space:nowrap">▶ JOGO</a>
+    <a href="membros.html">MEMBROS</a><a href="mentoria.html" style="white-space:nowrap">🎖️ MENTORIA</a>
+    <a href="dispositivo.html">DISPOSITIVO</a>
+  </nav>
+  <div class="header-status"><div class="status-pill"><span class="dot"></span> ONLINE</div><div class="clock" id="clock">--:--:--</div></div>
+</header>
+<main>
+
+<div class="page-title">📚 E-BOOKS PREPPERS BR</div>
+<div class="page-subtitle">ESCOLHA O SEU GUIA</div>
+
+<div class="duo">
+  <a class="lado guia" href="guia.html?utm_source=site&amp;utm_medium=ebook">
+    <span class="tag">MANUAL DE CAMPO</span>
+    <div class="capa"><img src="img/guia/capa-01.jpg" alt="Capa do Guia Definitivo de Preparação" width="910" height="1287"></div>
+    <h2>Guia Definitivo de <span>Preparação</span></h2>
+    <p class="frase">O manual direto ao ponto para proteger sua família em enchente, apagão e desabastecimento.</p>
+    <p class="fatos">41 CAPÍTULOS · 20 DIAGRAMAS · 69 PÁGINAS</p>
+    <span class="botao">VER O GUIA ▸</span>
+  </a>
+  <a class="lado fam" href="familia-pronta.html?utm_source=site&amp;utm_medium=ebook">
+    <span class="tag">GUIA DA FAMÍLIA</span>
+    <div class="capa"><img src="img/familia-pronta/pg-001.jpg" alt="Capa do Família Pronta" width="520" height="733"></div>
+    <h2>Família <span>Pronta</span></h2>
+    <p class="frase">O guia completo para proteger sua família antes, durante e depois de uma crise.</p>
+    <p class="fatos">40 CAPÍTULOS · 172 PÁGINAS · 3 BÔNUS</p>
+    <span class="botao">CONHECER O FAMÍLIA PRONTA ▸</span>
+  </a>
+</div>
+
+<p class="autor">GUIAS ESCRITOS POR <b>JÚLIO MANNA</b> · INSTRUTOR DE ARMAMENTO E TIRO · PREPPERS BR</p>
+
+</main>
+<footer>
+  <p>PREPPERS BR MONITOR v2.0 — SISTEMA DE MONITORAMENTO E PREPARAÇÃO</p>
+  <p style="margin-top:6px;opacity:0.5">DADOS EM TEMPO REAL • ATUALIZAÇÃO CONTÍNUA</p>
+</footer>
+<script>
+(function(){var c=document.getElementById('clock');if(!c)return;function t(){c.textContent=new Date().toLocaleTimeString('pt-BR',{hour12:false})}t();setInterval(t,1000)})();
+</script>
+</body>
+</html>
