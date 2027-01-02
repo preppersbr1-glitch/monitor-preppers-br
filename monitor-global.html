@@ -537,7 +537,7 @@ async function loadGlobalData(){
   if(r){try{globalData=await r.json();globalDataAt=Date.now()}catch(e){}}
   return globalData;
 }
-// ── MERCADOS (petróleo, Ibovespa, S&P 500) — também vêm do global.json (Yahoo Finance, sem CORS) ──
+// ── MERCADOS (petróleo, ouro, prata, Ibovespa, S&P 500) — também vêm do global.json (Yahoo Finance, sem CORS) ──
 function fmtNum(v,dec){return v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:dec,maximumFractionDigits:dec})}
 function sparkSvg(pts,color){
   if(!pts||pts.length<2)return '';

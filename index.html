@@ -976,15 +976,15 @@
         <div><div class="market-price" id="usd-price">R$--</div><div class="market-change" id="usd-pct">--</div></div>
       </div>
       <div class="market-item">
-        <div><div class="market-ticker">OURO</div><div class="market-name">Gold (oz)</div></div>
+        <div><div class="market-ticker">OURO</div><div class="market-name" id="gold-name">Gold (oz)</div></div>
         <div><div class="market-price up" id="gold-price">$--</div><div class="market-change up" id="gold-pct">--</div></div>
       </div>
       <div class="market-item">
-        <div><div class="market-ticker">PRATA</div><div class="market-name">Silver (oz)</div></div>
+        <div><div class="market-ticker">PRATA</div><div class="market-name" id="silver-name">Silver (oz)</div></div>
         <div><div class="market-price" id="silver-price">$--</div><div class="market-change" id="silver-pct">--</div></div>
       </div>
       <div class="market-item">
-        <div><div class="market-ticker">WTI</div><div class="market-name">Petróleo</div></div>
+        <div><div class="market-ticker">WTI</div><div class="market-name" id="oil-name">Petróleo</div></div>
         <div><div class="market-price" id="oil-price">$--</div><div class="market-change" id="oil-pct">--</div></div>
       </div>
     </div>
@@ -1169,9 +1169,22 @@ initWeather();
 
 // ── MARKETS (COMPLETO) ────────────────────────
 
-// Helper: Yahoo Finance via proxy CORS (só para petróleo, Ibovespa e S&P — sem API gratuita com CORS)
-async function fetchYahoo(symbol) {
-  const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(symbol) + '?interval=1d&range=2d';
+// Variação do dia = preço atual vs. último fechamento de um dia ANTERIOR ao do preço
+function parseYahoo(d) {
+  const res = d && d.chart && d.chart.result && d.chart.result[0];
+  const price = res && res.meta.regularMarketPrice;
+  if (!price) return null;
+  const time = (res.meta.regularMarketTime || 0) * 1000;
+  const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
+  const closes = (res.indicators.quote[0] || {}).close || [];
+  let prev = null;
+  (res.timestamp || []).forEach((t, i) => { if (closes[i] != null && dayOf(t * 1000) < dayOf(time)) prev = closes[i]; });
+  return { price, chgPct: prev ? (price / prev - 1) * 100 : null, time };
+}
+
+// Yahoo Finance via proxies públicos (mais recente, mas esses proxies caem com frequência)
+async function fetchYahooProxy(symbol) {
+  const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(symbol) + '?interval=1d&range=1mo';
   const proxies = [
     'https://api.cors.lol/?url=' + encodeURIComponent(yahooUrl),
     'https://api.allorigins.win/raw?url=' + encodeURIComponent(yahooUrl),
@@ -1180,17 +1193,44 @@ async function fetchYahoo(symbol) {
     try {
       const r = await fetch(proxyUrl, { signal: AbortSignal.timeout(8000) });
       if (!r.ok) continue;
-      const d = await r.json();
-      if (d.chart && d.chart.result && d.chart.result[0]) {
-        const meta = d.chart.result[0].meta;
-        const price = meta.regularMarketPrice;
-        const prev = meta.previousClose || meta.chartPreviousClose || price;
-        const chgPct = prev ? ((price - prev) / prev) * 100 : 0;
-        return { price, chgPct };
-      }
+      const q = parseYahoo(await r.json());
+      if (q) return q;
     } catch(e) { continue; }
   }
   return null;
+}
+
+// Cotações salvas pelo GitHub Actions (scripts/fetch_global.py): não dependem de proxy
+const DATA_BRANCH = 'https://raw.githubusercontent.com/preppersbr1-glitch/monitor-preppers-br/data/';
+let savedMarkets = null, savedMarketsAt = 0;
+function loadSavedMarkets() {
+  if (savedMarkets && Date.now() - savedMarketsAt < 600000) return savedMarkets;
+  savedMarketsAt = Date.now();
+  savedMarkets = (async () => {
+    for (const file of ['mercados.json', 'global.json']) {
+      try {
+        const r = await fetch(DATA_BRANCH + file, { signal: AbortSignal.timeout(15000) });
+        const d = r.ok ? await r.json() : null;
+        if (d && d.markets && d.markets.length) return d;
+      } catch(e) { continue; }
+    }
+    savedMarketsAt = 0; // falhou: tenta de novo na próxima atualização
+    return null;
+  })();
+  return savedMarkets;
+}
+
+// Mostra logo a cotação salva e troca pela do proxy se ela chegar e não for mais antiga
+async function fetchYahoo(symbol, id, show) {
+  let best = null;
+  const use = q => { if (q && (!best || q.time >= best.time)) { best = q; show(q); } };
+  await Promise.all([
+    loadSavedMarkets().then(d => {
+      const m = d && d.markets.find(x => x.id === id);
+      if (m) use({ price: m.price, chgPct: m.chg, time: m.time });
+    }),
+    fetchYahooProxy(symbol).then(use),
+  ]);
 }
 
 // Cripto via Coinbase Exchange (CORS liberado): variação = último vs. abertura 24h
@@ -1205,25 +1245,56 @@ async function fetchCoinbase(pair) {
   } catch(e) { return null; }
 }
 
-// Ouro e prata via gold-api.com (CORS liberado, sem variação diária)
-async function fetchMetal(symbol) {
+// Ouro e prata à vista via gold-api.com (CORS liberado, sem variação diária)
+async function fetchSpot(symbol) {
   try {
     const r = await fetch('https://api.gold-api.com/price/' + symbol, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return null;
     const d = await r.json();
-    return isNaN(parseFloat(d.price)) ? null : { price: parseFloat(d.price), chgPct: null };
+    return parseFloat(d.price) || null;
   } catch(e) { return null; }
+}
+
+// Preço à vista ao vivo + variação do dia do contrato futuro; sem o à vista, usa o futuro
+async function fetchMetal(spotSymbol, futureSymbol, id, show) {
+  let spot = null, future = null;
+  const update = () => {
+    if (spot || future) show({ price: spot || future.price, chgPct: future ? future.chgPct : null, time: future ? future.time : null });
+  };
+  await Promise.all([
+    fetchSpot(spotSymbol).then(p => { spot = p; update(); }),
+    fetchYahoo(futureSymbol, id, q => { future = q; update(); }),
+  ]);
+}
+
+// Ouro, prata e petróleo não negociam do fim da tarde de sexta à noite de domingo (Nova York)
+function commoditiesWeekend(now = new Date()) {
+  const p = {};
+  new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(now).forEach(x => { p[x.type] = x.value; });
+  const h = Number(p.hour);
+  return p.weekday === 'Sat' || (p.weekday === 'Fri' && h >= 17) || (p.weekday === 'Sun' && h < 18);
+}
+
+// Avisa no cartão quando o preço está parado porque o mercado fechou, ou de quando é a cotação
+function marketNote(id, label, time) {
+  let note = '';
+  if (commoditiesWeekend()) note = ' · FECHADO';
+  else if (time && Date.now() - time > 3 * 3600000) {
+    note = ' · ' + new Date(time).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }).replace(',', '');
+  }
+  safeSet(id, label + note);
 }
 
 async function loadMarkets() {
   const quotes = [
-    { fetch: () => fetchCoinbase('BTC-USD'), ids: {price:'btc-price', val:'btc-val', pctCard:'btc-pct', chgTicker:'btc-chg'}, prefix:'$', dec:0 },
-    { fetch: () => fetchCoinbase('ETH-USD'), ids: {price:'eth-price', val:'eth-val', pctCard:'eth-pct', chgTicker:'eth-chg'}, prefix:'$', dec:0 },
-    { fetch: () => fetchMetal('XAU'),        ids: {price:'gold-price', val:'gold-val', pctCard:'gold-pct', chgTicker:'gold-chg'}, prefix:'$', dec:0 },
-    { fetch: () => fetchMetal('XAG'),        ids: {price:'silver-price', val:'silver-val', pctCard:'silver-pct', chgTicker:'silver-chg'}, prefix:'$', dec:2 },
-    { fetch: () => fetchYahoo('CL=F'),       ids: {price:'oil-price', val:'oil-val', pctCard:'oil-pct', chgTicker:'oil-chg'}, prefix:'$', dec:2 },
-    { fetch: () => fetchYahoo('^BVSP'),      ids: {val:'ibov-val', chgTicker:'ibov-chg'}, prefix:'', dec:0 },
-    { fetch: () => fetchYahoo('^GSPC'),      ids: {val:'sp-val', chgTicker:'sp-chg'}, prefix:'', dec:0 },
+    { fetch: show => fetchCoinbase('BTC-USD').then(show), ids: {price:'btc-price', val:'btc-val', pctCard:'btc-pct', chgTicker:'btc-chg'}, prefix:'$', dec:0 },
+    { fetch: show => fetchCoinbase('ETH-USD').then(show), ids: {price:'eth-price', val:'eth-val', pctCard:'eth-pct', chgTicker:'eth-chg'}, prefix:'$', dec:0 },
+    { fetch: show => fetchMetal('XAU', 'GC=F', 'gold', show),   note: ['gold-name', 'Gold (oz)'],     ids: {price:'gold-price', val:'gold-val', pctCard:'gold-pct', chgTicker:'gold-chg'}, prefix:'$', dec:0 },
+    { fetch: show => fetchMetal('XAG', 'SI=F', 'silver', show), note: ['silver-name', 'Silver (oz)'], ids: {price:'silver-price', val:'silver-val', pctCard:'silver-pct', chgTicker:'silver-chg'}, prefix:'$', dec:2 },
+    { fetch: show => fetchYahoo('CL=F', 'wti', show),           note: ['oil-name', 'Petróleo'],       ids: {price:'oil-price', val:'oil-val', pctCard:'oil-pct', chgTicker:'oil-chg'}, prefix:'$', dec:2 },
+    { fetch: show => fetchYahoo('^BVSP', 'ibov', show), ids: {val:'ibov-val', chgTicker:'ibov-chg'}, prefix:'', dec:0 },
+    { fetch: show => fetchYahoo('^GSPC', 'spx', show),  ids: {val:'sp-val', chgTicker:'sp-chg'}, prefix:'', dec:0 },
   ];
 
   // USD/BRL via Frankfurter (endpoint novo; o antigo redireciona e o navegador bloqueia)
@@ -1253,9 +1324,10 @@ async function loadMarkets() {
     if (config.ids.val) safeSet(config.ids.val, config.prefix ? priceStr : fmt(price, config.dec));
     if (config.ids.pctCard) safeSet(config.ids.pctCard, chgPct === null ? '—' : pct(chgPct), 'market-change '+(chgPct === null ? 'neu' : cls(chgPct)));
     if (config.ids.chgTicker) safeSet(config.ids.chgTicker, chgPct === null ? '—' : pct(chgPct), 'chg '+(chgPct === null ? 'neu' : cls(chgPct)));
+    if (config.note) marketNote(config.note[0], config.note[1], data.time);
     syncTicker();
   }
-  await Promise.allSettled(quotes.map(q => q.fetch().then(data => render(q, data))));
+  await Promise.allSettled(quotes.map(q => q.fetch(data => render(q, data))));
 
   // Sincronizar ticker duplicado
   syncTicker();

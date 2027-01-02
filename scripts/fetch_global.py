@@ -6,7 +6,7 @@ liberam CORS para o navegador e a API geo do GDELT foi desativada, então os dad
 são buscados aqui e publicados no branch `data`, lido pela página via
 raw.githubusercontent.com.
 """
-import csv, io, json, sys, time, urllib.parse, urllib.request, zipfile
+import csv, io, json, os, sys, time, urllib.parse, urllib.request, zipfile
 from datetime import datetime, timedelta, timezone
 
 UA = {'User-Agent': 'monitor-preppers-br (github.com/preppersbr1-glitch/monitor-preppers-br)'}
@@ -31,6 +31,8 @@ def log(*a):
 MARKETS = [
     ('brent', 'BZ=F', 'Petróleo Brent', 'US$/barril'),
     ('wti', 'CL=F', 'Petróleo WTI', 'US$/barril'),
+    ('gold', 'GC=F', 'Ouro', 'US$/onça'),
+    ('silver', 'SI=F', 'Prata', 'US$/onça'),
     ('ibov', '^BVSP', 'Ibovespa', 'pontos'),
     ('spx', '^GSPC', 'S&P 500', 'pontos'),
 ]
@@ -190,6 +192,9 @@ def main(out):
         log('mercados falharam:', e)
     with open(out, 'w') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+    # cópia leve só com os mercados, lida pela página inicial
+    with open(os.path.join(os.path.dirname(out), 'mercados.json'), 'w') as f:
+        json.dump({'updated': data['updated'], 'markets': data.get('markets') or []}, f, ensure_ascii=False, separators=(',', ':'))
     fl, cf = data.get('flights', {}), data.get('conflicts', {})
     log(f"voos: {len(fl.get('items', []))} ({fl.get('military', 0)} militares) | conflitos: {len(cf.get('items', []))} locais em {cf.get('hours', 0)}h | mercados: {len(data.get('markets') or [])}")
     if not fl.get('items') and not cf.get('items'):
